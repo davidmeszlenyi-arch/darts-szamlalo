@@ -416,7 +416,7 @@ class Detector(threading.Thread):
         self.get_cams, self.settings, self.on_event = get_cams, settings, on_event
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
-        self.debug, self._sync, self.flicker = {}, None, {}
+        self.debug, self._sync, self.flicker, self.flickers = {}, None, {}, set()
         self.full = False       # a játék szerint megvan a kör mindhárom nyila: csak a kiszedést figyeljük
         self.missed, self.turns = 0, {}         # turns: {(kamera, elforgatás): hány dobás utal rá}
         self._game, self.skip = None, False     # skip: a játék már továbblépett, a kiszedés nem léptet még egyet
@@ -672,6 +672,7 @@ class Detector(threading.Thread):
                     hist.clear()
                 continue
             self.flicker = {s: round(v.flick.level(), 3) for s, v in live.items()}
+            self.flickers = {s for s, x in self.flicker.items() if x >= (0.025 if s in self.flickers else 0.04)}
             ms = 0.9 * ms + 0.1 * (time.time() - now) * 1000
             self.debug = dict(motion=round(max(v.motion for v in live.values()), 4), limit=round(max(v.limit() for v in live.values()), 4),
                               change=[round(float(a), 4) for a in arr], still=still, ms=round(ms, 1))
