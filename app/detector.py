@@ -271,19 +271,84 @@ def assign(axes, ncams):
 _K3 = np.ones((3, 3), np.uint8)
 
 
+class Deflicker:
+    """Villódzó lámpa és ugráló expozíció kiegyenlítése. A redőnyzár miatt a villódzás vízszintes sávokban vonul végig a képen,
+    ezért soronként hasonlítjuk a fényerőt a nyugalmi átlaghoz. A tábla sorainak mediánja számít: egy nyíl nem torzítja."""
+    W, H = 64, 90
+
+    def __init__(self, mask):
+        self.mask = cv2.resize(mask, (self.W, self.H), interpolation=cv2.INTER_NEAREST) > 0
+        self.anchor, self.gain, self.lost = None, np.ones(self.H, np.float32), 0
+        self.amount = deque(maxlen=60)
+
+    def level(self):
+        """A villódzás mértéke: ennyit ugrál a fényerő két kép között (0.05 = 5%)."""
+        return float(np.median(self.amount)) if len(self.amount) >= 20 else 0.0
+
+    def __call__(self, f):
+        t = cv2.cvtColor(cv2.resize(f, (self.W, self.H), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        if self.anchor is None:
+            self.anchor = t
+            return None
+        ok = self.mask & (self.anchor > 14) & (t > 8) & (t < 250) & (self.anchor < 250)
+        if ok.sum() < 200:
+            return None
+        r = np.where(ok, np.log(self.anchor / np.maximum(t, 1)), np.nan)
+        whole = float(np.nanmedian(r))
+        rows = np.nonzero(ok.sum(1) >= 10)[0]
+        m = np.nanmedian(r[rows], 1)
+        # Fényváltozásnál egy soron belül minden mező ugyanannyival világosabb; kéznél, elmozdult képnél nem: azt a sort kihagyjuk.
+        good = np.nanmedian(np.abs(r[rows] - m[:, None]), 1) < 0.05
+        if good.mean() < 0.6:
+            self.lost += 1
+            if self.lost > 90:
+                self.anchor, self.lost = t, 0
+            return None
+        if abs(whole) > 0.80:                                           # fel- vagy lekapcsolt lámpa: új alap
+            self.anchor = t
+            return None
+        g = np.interp(np.arange(self.H), rows[good], m[good]).astype(np.float32)
+        g = cv2.GaussianBlur(np.pad(g, 4, mode="edge").reshape(-1, 1), (1, 7), 0).ravel()[4:-4]
+        if good.mean() < 0.97:
+            return self._use(np.clip(g, -.9, .9))
+        self.lost = 0
+        self.anchor += 0.003 * (t - self.anchor)
+        self.amount.append(float(np.abs(g - np.log(self.gain)).max()))
+        return self._use(np.clip(g, -.9, .9))
+
+    def _use(self, g):
+        self.gain = np.exp(g)
+        return self.gain if np.abs(g).max() > 0.006 else None
+
+    @staticmethod
+    def apply(f, gain):
+        if gain is None:
+            return f
+        g = cv2.resize(gain.reshape(-1, 1), (1, f.shape[0]), interpolation=cv2.INTER_LINEAR)
+        return cv2.multiply(f, cv2.merge([cv2.repeat(g, 1, f.shape[1])] * 3), dtype=cv2.CV_8U)
+
+
 class _View:
     """Egy kamera állapota a felismerőben."""
 
     def __init__(self, cam, cal, region):
         self.cam, self.cal, (self.mask, self.area) = cam, cal, region
         self.wide = cv2.dilate(self.mask, np.ones((41, 41), np.uint8))
-        self.fid, self.half, self.full = -1, None, None
+        self.fid, self.half, self._raw, self._gain = -1, None, None, None
+        self.flick = Deflicker(self.mask)
         self.motion, self.hist, self.noise = 0.0, deque(maxlen=90), deque(maxlen=60)
         self.calm, self.since, self.seen = 0, None, 0.0
         self.ref = self.empty = None
         self.wait = None
         self.vals = deque(maxlen=12)           # (idő, változás a viszonyítási képhez képest)
         self.gap, self.seq = False, 0          # seq: melyik közös állapothoz tartozik a viszonyítási kép
+
+    @property
+    def full(self):
+        """A teljes felbontású kép, kiegyenlített fénnyel (csak akkor számoljuk ki, ha kell)."""
+        if self._gain is not None:
+            self._raw, self._gain = Deflicker.apply(self._raw, self._gain), None
+        return self._raw
 
     def thr(self, base):
         """Zajos vagy villódzó képnél magasabb a képpontonkénti küszöb."""
@@ -302,7 +367,8 @@ class _View:
         if self.seen and now - self.seen > 0.7:         # kiesett egy időre: a régi viszonyítási kép már nem érvényes
             self.gap, self.half, self.calm, self.since = True, None, 0, None
         self.fid, self.seen = self.cam.fid, now
-        half = prep(cv2.resize(f, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA))
+        gain = self.flick(f)
+        half = prep(Deflicker.apply(cv2.resize(f, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA), gain))
         if self.half is not None and self.half.shape == half.shape == (*self.mask.shape, 3):
             d = cv2.absdiff(self.half, half)
             d = cv2.max(cv2.max(d[:, :, 0], d[:, :, 1]), d[:, :, 2])
@@ -320,7 +386,7 @@ class _View:
                 self.calm, self.since = 0, None
         if self.half is not None and self.half.shape != half.shape:
             self.ref = self.empty = None
-        self.half, self.full = half, f
+        self.half, self._raw, self._gain = half, f, gain
         return True
 
     def still(self, settle, now):
@@ -350,7 +416,7 @@ class Detector(threading.Thread):
         self.get_cams, self.settings, self.on_event = get_cams, settings, on_event
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
-        self.debug, self._sync = {}, None
+        self.debug, self._sync, self.flicker = {}, None, {}
         self.full = False       # a játék szerint megvan a kör mindhárom nyila: csak a kiszedést figyeljük
         self.missed, self.turns = 0, {}         # turns: {(kamera, elforgatás): hány dobás utal rá}
         self._game, self.skip = None, False     # skip: a játék már továbblépett, a kiszedés nem léptet még egyet
@@ -605,6 +671,7 @@ class Detector(threading.Thread):
                     self._resync(live, list(known()), base, len(cams))
                     hist.clear()
                 continue
+            self.flicker = {s: round(v.flick.level(), 3) for s, v in live.items()}
             ms = 0.9 * ms + 0.1 * (time.time() - now) * 1000
             self.debug = dict(motion=round(max(v.motion for v in live.values()), 4), limit=round(max(v.limit() for v in live.values()), 4),
                               change=[round(float(a), 4) for a in arr], still=still, ms=round(ms, 1))

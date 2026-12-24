@@ -358,7 +358,7 @@ class App:
             size = [cam.frame.shape[1], cam.frame.shape[0]] if cam and cam.frame is not None else None
             cams.append({k: c[k] for k in CAM_DEFAULT if k != "calib"} | dict(
                 on=cam is not None, error=cam.error if cam else None, size=size, fps=round(cam.fps) if cam else 0,
-                calibrated=cal is not None, drops=len(cam.drops) if cam else 0, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
+                calibrated=cal is not None, drops=len(cam.drops) if cam else 0, flicker=self.detector.flicker.get(i, 0) >= 0.04, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
         return dict(type="state", ask20=self.ask20, why=self.why(), thrown=self.detector.count, active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
                     settings=self.settings, demo=self.demo, found=self.found, busy=self.busy, last=getattr(self, "last", None),
                     url=f"http://{lan_ip()}:{self.port}", url2=host_url(self.port), cal_names=B.CAL_NAMES, profiles=self.store.players(), modes=MODES)
@@ -636,7 +636,7 @@ class App:
         d, b = self.detector, io.BytesIO()
         with zipfile.ZipFile(b, "w") as z:
             info = dict(version=VERSION, time=time.time(), platform=sys.platform, cpu=os.cpu_count(), settings=self.settings, state=d.state, count=d.count,
-                        debug=d.debug, auto=self.auto, moved=self.moved, cameras=[{**c, "info": cam.info if cam else None, "fps": round(cam.fps, 1) if cam else None,
+                        debug=d.debug, flicker=d.flicker, auto=self.auto, moved=self.moved, cameras=[{**c, "info": cam.info if cam else None, "fps": round(cam.fps, 1) if cam else None,
                         "error": cam.error if cam else None, "drops": cam.drops if cam else None} for c, cam in zip(self.camcfg, self.cams)], game=self.game.config["mode"])
             z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=1, default=float))
             z.writestr("naplo.json", json.dumps(list(d.log), ensure_ascii=False, default=float))
