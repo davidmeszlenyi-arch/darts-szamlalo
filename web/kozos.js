@@ -45,7 +45,7 @@ function formatum(g){const c=g.config,k={double:"dupla",single:"bármi",master:"
  if(c.mode==="killer")t+=c.zone==="any"?", bármelyik mező ér":", csak a dupla ér";
  if(c.sets>1)t+=`. ${g.set_no}. szett (${c.sets} kell)`;if(c.legs>1||c.sets>1)t+=`. ${g.leg_no}. leg (${c.legs} kell)`;if(g.round)t+=`. Kör: ${g.round[0]} / ${g.round[1]}`;return t}
 const mezo=t=>{const m=/^([DT]?)(\d+|Bull|BULL)$/.exec(t);if(!m)return"";if(/bull/i.test(m[2]))return"r";if(!m[1])return"";return SORREND.indexOf(+m[2])%2===0?"r":"g"};
-function kijelzo(s,erintheto){const g=s.game,c=g.config,n=g.players.length,B=g.bull;
+function kijelzo(s,erintheto){const g=s.game,c=g.config,n=g.players.length,B=g.bull;nyertAblak(g);
  $("#fmt").textContent=B?"Bullra dobás: aki a legközelebb dob a közepéhez, az kezd":formatum(g);
  $("#st").textContent=s.auto?ALLAPOT[s.detector]:"Kézi beírás";$("#st").className=s.auto?s.detector:"";
  const m=$("#m");m.className=n>3?"sok":"";m.style.setProperty("--o",n>6?4:n>4?3:2);
@@ -58,10 +58,10 @@ function kijelzo(s,erintheto){const g=s.game,c=g.config,n=g.players.length,B=g.b
   <div class="lab">${p.sub&&!B?`<span>${esc(p.sub)}</span>`:""}${c.sets>1?`<span>Szett <b>${p.sets}</b></span>`:""}${c.legs>1||c.sets>1?`<span>Nyert leg <b>${p.legs}</b></span>`:""}${p.stat&&!B?`<span>${p.stat[0]} <b>${tizedes(p.stat[1])}</b></span>`:""}</div></section>`}).join("");
  const f=$("#f"),v=g.visit;
  if(g.winner!=null){const w=g.players[g.winner];f.className="vége";f.innerHTML=`<strong>${n>1?`${esc(w.name)} nyert!`:`Vége: ${esc(w.name)}`}</strong>${erintheto?`<div>${c.tid?'<a class="fő" href="/bajnoksag">Tovább a bajnokságra</a>':`<button class="fő" onclick="kuld('rematch')">Még egyszer ugyanez</button><a href="/uj">Új játék</a>`}</div>`:""}`;return}
- if(g.stopped){f.className="vége áll";f.innerHTML=`<strong>A meccs leállítva</strong>${erintheto?`<div><a class="fő" href="${c.tid?"/bajnoksag":"/uj"}">${c.tid?"Vissza a bajnokságra":"Új játék"}</a><button onclick="kuld('resume')">Meccs folytatása</button></div>`:""}`;return}
+ if(g.stopped){f.className="vége áll";f.innerHTML=`<strong>Nincs futó meccs</strong>${erintheto?`<div>${c.tid?'<a class="fő" href="/bajnoksag">Vissza a bajnokságra</a>':`<a class="fő" href="/uj">Új játék</a><button onclick="kuld('rematch')">Újra ugyanez</button>`}</div>`:""}`;return}
  f.className="";let j,jo="";
  if(B)j=B.done?`<strong>${B.first==null?"Holtverseny":esc(g.players[B.first].name)+" kezd"}</strong><span>Szedd ki a nyilakat</span>`:`<strong>${esc(g.players[g.current].name)}</strong><span>dob a bullra</span>`,jo="szó";
- else if(g.legwon)j=`<strong>${esc(g.players[g.leg_winner].name)} viszi a leget</strong><span>Szedd ki a nyilakat</span>`,jo="szó";
+ else if(g.legwon)j=`<strong>${esc(g.players[g.leg_winner].name)} viszi a leget</strong>`,jo="szó";
  else if(g.bust)j=`<strong>Besokallt</strong><span>Szedd ki a nyilakat</span>`,jo="bust";
  else if(c.mode==="killer"||c.mode==="clock")j=`<span>Hátravan</span><strong>${3-v.length}</strong><span>nyíl</span>`;
  else j=`<span>Összesen</span><strong>${g.visit_points}</strong>`;
@@ -71,7 +71,7 @@ function kijelzo(s,erintheto){const g=s.game,c=g.config,n=g.players.length,B=g.b
 // Felugró ablak a kijelzőn: egy nyíl mezőjére koppintva beírható vagy javítható az értéke.
 let abl=null;
 function ablakNyit(k){let d=$("#abl");if(!d){document.body.insertAdjacentHTML("beforeend",`<dialog id="abl"><div class="afej"><h2></h2><button data-z="1">Bezárás</button></div><div class="anyil"></div><div class="aszor">${[["Szimpla",1],["Dupla",2],["Tripla",3]].map(([t,m])=>`<button data-m="${m}">${t}</button>`).join("")}</div><div class="aszam">${Array.from({length:20},(_,i)=>`<button data-n="${i+1}">${i+1}</button>`).join("")}<button data-n="25" data-f="1">25</button><button class="sz2" data-n="25" data-f="2">Bull (50)</button><button class="sz2" data-n="0" data-f="0">Mellé</button></div></dialog>`);
-  d=$("#abl");d.addEventListener("close",()=>abl=null);d.onclick=e=>{const b=e.target.closest("button");if(!b){if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}return}
+  d=$("#abl");d.addEventListener("close",()=>{abl=null;nyertAblak(allapot.game)});d.onclick=e=>{const b=e.target.closest("button");if(!b){if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}return}
    if(!abl)return;if(b.dataset.z)return d.close();if(b.dataset.m){abl.m=abl.m===+b.dataset.m?1:+b.dataset.m;return ablakRajz()}
    if(b.dataset.i!=null){abl.i=b.dataset.i===""?null:+b.dataset.i;return ablakRajz()}
    if(b.dataset.n==null||Date.now()-(abl.var||0)<350)return;const n=+b.dataset.n,m=b.dataset.f!=null?+b.dataset.f:abl.m;
@@ -92,4 +92,16 @@ function keszenlet(m){let d=$("#alszik");if(m.active){if(d)d.remove();return}if(
  document.body.insertAdjacentHTML("beforeend",'<div id="alszik"><img src="/ikon.png" alt="" width="180" height="180"><button class="fő">Darts indítása</button><p>A gép készenlétben van, a kamerák kikapcsolva.</p></div>');
  $("#alszik button").onclick=e=>{e.target.disabled=true;e.target.textContent="Indul…";kuld("wake");setTimeout(()=>{if(e.target.isConnected){e.target.disabled=false;e.target.textContent="Darts indítása"}},8000)}}
 
-function leallit(){const g=allapot.game;if(g.winner!=null||g.stopped)return;if(confirm("Leállítod a futó meccset? Az eddigi dobások megmaradnak a statisztikában, és utána folytatni is lehet."))kuld("stop")}
+function leallit(){const g=allapot.game;if(g.winner!=null||g.stopped)return;if(confirm("Félbeszakítod és törlöd a futó meccset? A dobásai a statisztikából is kimaradnak, és nem lehet visszahozni."))kuld("stop")}
+let rendT=0;function rendez(){if(Date.now()-rendT<1500)return;rendT=Date.now();uzenet("Frissítés… Ne nyúlj a táblához.");kuld("resync")}
+
+// Kiszállás: megerősítő ablak, ahonnan a rosszul érzékelt dobás javítható vagy visszavonható.
+function nyertAblak(g){let d=$("#nyert");const kell=g.legwon&&!g.stopped&&!(g.winner!=null&&g.ack)&&!abl;
+ if(!kell){if(d&&d.open)d.close();return}
+ if(!d){document.body.insertAdjacentHTML("beforeend",'<dialog id="nyert"></dialog>');d=$("#nyert");d.addEventListener("cancel",e=>e.preventDefault());
+  d.onclick=e=>{const b=e.target.closest("button");if(!b)return;const a=b.dataset.a;if(a==="ok")kuld(allapot.game.winner!=null?"ack":"next");else if(a==="vissza")kuld("undo");else if(b.dataset.i)ablakNyit(b.dataset.i)}}
+ const p=g.players[g.leg_winner],v=g.visit.filter(x=>!x.ignored),x01=g.config.mode==="x01",vege=g.winner!=null,csapat=p.members.length>1;
+ const h=`<div class="ny-toll">${p.members.map(m=>toll(m,null,84)).join("")}</div><h2>${esc(p.name)} ${vege&&g.players.length>1?"megnyerte a meccset!":x01?"kiszállt!":"viszi a leget!"}</h2>
+ ${x01?`<p>${csapat?esc(p.thrower)+" dobta. ":""}Kiszálló: <b>${v.reduce((s,q)=>s+q.n*q.m,0)}</b></p>`:""}<div class="anyil">${v.map((q,i)=>`<button class="${nyilOsztaly(q)}" data-i="${q.i}" aria-label="${i+1}. nyíl javítása">${nyilFelirat(q)}</button>`).join("")}</div>
+ <button class="fő nagy" data-a="ok">${vege?"Rendben, vége":"Rendben, következő leg"}</button><p class="kis">Rosszul érzékelte? Koppints a hibás nyílra, és add meg a helyeset.</p><button data-a="vissza">Vissza: az utolsó nyíl törlése</button>`;
+ if(d.dataset.h!==h){d.dataset.h=h;d.innerHTML=h}if(!d.open)d.showModal()}

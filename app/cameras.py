@@ -14,6 +14,7 @@ class Camera(threading.Thread):
     def __init__(self, slot, cfg, source=None):
         super().__init__(daemon=True)
         self.slot, self.cfg, self.source = slot, cfg, source
+        self.last = time.time()                 # az utolsó képkocka ideje
         self.info, self.drops = {}, []          # drops: a kiesések időpontjai
         self.frame, self.fid, self.error, self.fps = None, 0, "Indul…", 0.0
         self.cmds, self.running = queue.Queue(), True
@@ -75,7 +76,7 @@ class Camera(threading.Thread):
                 now = time.time()
                 self.fps = 0.9 * self.fps + 0.1 / max(1e-3, now - last)
                 last, fails = now, 0
-                self.frame, self.error = f, None
+                self.frame, self.error, self.last = f, None, now
                 self.fid += 1
                 if self.source is not None:
                     time.sleep(0.06)

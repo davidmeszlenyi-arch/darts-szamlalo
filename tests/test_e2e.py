@@ -26,6 +26,9 @@ async def main():
                     if st and f(): return True
                     await asyncio.sleep(.05)
                 return False
+            async def dbg():
+                async with cs.get("http://127.0.0.1:8099/api/hibajelentes") as r:
+                    import zipfile,io; return json.loads(zipfile.ZipFile(io.BytesIO(await r.read())).read("naplo.json"))[-130::6]
             br=await pw.chromium.launch(); errs=[]
             async def page(u,w,h):
                 p=await br.new_page(viewport=dict(width=w,height=h)); p.on("pageerror",lambda e:errs.append(str(e))); p.on("console",lambda m:errs.append(m.text) if m.type=="error" else None)
@@ -48,7 +51,7 @@ async def main():
                     g=st["game"]["visit"][-1]["label"] if got else None; ok+=g==want; print(v,k,want,g)
                     await asyncio.sleep(.3)
                 if v==3: await tv.screenshot(path=SHOT+"/tv.png"); await ip.screenshot(path=SHOT+"/ipad.png"); break
-                await send("demo_takeout"); assert await until(lambda: st["game"]["current"]!=cur,10),"nem lepett tovabb"
+                await send("demo_takeout"); assert await until(lambda: st["game"]["current"]!=cur,10),json.dumps(await dbg())
                 await asyncio.sleep(.6); assert not st["game"]["visit"], st["game"]["visit"]
             print(f"elo felismeres {ok}/{tot}")
             async with cs.get("http://127.0.0.1:8099/api/hibajelentes") as r:
@@ -71,8 +74,28 @@ async def main():
             print("felugro ablak OK")
             # leallitas es folytatas
             ip.on("dialog",lambda x:asyncio.ensure_future(x.accept())); k=len(st["game"]["visit"]); await ip.click("#állj"); assert await until(lambda: st["game"]["stopped"],3)
-            await ip.wait_for_timeout(300); await ip.screenshot(path=SHOT+"/allj.png"); await send("dart",n=5,m=1); await asyncio.sleep(.3); assert len(st["game"]["visit"])==k
-            await ip.click("text=Meccs folytatása"); assert await until(lambda: not st["game"]["stopped"],3); print("leallitas OK")
+            await ip.wait_for_timeout(300); await ip.screenshot(path=SHOT+"/allj.png"); assert not st["game"]["can_undo"] and not st["game"]["visit"]
+            async with cs.get("http://127.0.0.1:8099/api/jatekosok") as r: assert all(not p["darts"] for p in (await r.json())["players"]),"a torolt meccs a statisztikaban maradt"
+            await ip.click("text=Újra ugyanez"); assert await until(lambda: not st["game"]["stopped"],3); print("leallitas OK")
+            # rendezes: kimaradt nyil potlasa, kihagyott kiszedes
+            for dx,dy in ((80,36),(-70,75),(5,103)):
+                await send("new",config=dict(mode="x01",start=501,legs=2,players=["Anna","Bence"])); await send("demo_takeout"); await asyncio.sleep(3); await send("auto",on=False); await send("demo_throw",x=0,y=-60); await asyncio.sleep(1.2); await send("demo_throw",x=dx,y=dy); await asyncio.sleep(1.2); await send("auto",on=True)
+                assert not st["game"]["visit"]; await send("dart",n=20,m=1); await asyncio.sleep(.3); await ip.click("text=Frissítés"); assert await until(lambda: len(st["game"]["visit"])==2,9),(st["game"]["visit"],notes)
+                print("rendezes:",[(d["label"],d["low"]) for d in st["game"]["visit"]]); assert st["game"]["visit"][1]["label"]==B.label(*B.score_at(dx,dy)); await ip.wait_for_timeout(300); await ip.screenshot(path=SHOT+"/rend.png"); await asyncio.sleep(1.3)
+            await asyncio.sleep(1.6); await ip.click("text=Frissítés"); await asyncio.sleep(2); assert len(st["game"]["visit"])==2; print(notes[-1])
+            cur=st["game"]["current"]; await send("auto",on=False); await send("demo_takeout"); await asyncio.sleep(3); await send("auto",on=True); assert st["game"]["current"]==cur
+            await ip.click("text=Frissítés"); assert await until(lambda: st["game"]["current"]!=cur,9); await asyncio.sleep(.3); print(notes[-1]); print("rendezes OK")
+            # kiszallas: felugro ablak, javitas, visszalepes, tovabb
+            await send("demo_takeout"); await asyncio.sleep(3)
+            await send("new",config=dict(mode="x01",start=101,legs=2,players=["Anna","Bence"])); await asyncio.sleep(.4)
+            for l in ((20,3),(1,1)): await send("dart",n=l[0],m=l[1])
+            await send("demo_throw",x=0,y=-166); assert await until(lambda: st["game"]["legwon"],8); await ip.wait_for_selector("#nyert[open]"); await ip.wait_for_timeout(300); await ip.screenshot(path=SHOT+"/nyert.png")
+            assert await tv.is_visible("#nyert"); await send("demo_takeout"); await asyncio.sleep(3.2); assert st["game"]["legwon"],"kiszedesre tovabbment"
+            await ip.click("#nyert .anyil button >> nth=2"); await ip.click('#abl [data-n="20"]'); assert await until(lambda: not st["game"]["legwon"] and st["game"]["players"][0]["score"]==20,3); await ip.wait_for_timeout(200); assert not await ip.is_visible("#nyert")
+            await send("undo"); await send("dart",n=20,m=2); await ip.wait_for_selector("#nyert[open]"); await ip.click('#nyert [data-a="vissza"]'); assert await until(lambda: len(st["game"]["visit"])==2,3)
+            await send("dart",n=20,m=2); await ip.click('#nyert [data-a="ok"]'); assert await until(lambda: st["game"]["players"][0]["legs"]==1 and not st["game"]["legwon"],3); await ip.wait_for_timeout(200); assert not await tv.is_visible("#nyert")
+            for q in ("next",(20,3),(1,1),(20,2)): await (send(q) if q=="next" else send("dart",n=q[0],m=q[1]))
+            assert await until(lambda: st["game"]["winner"]==0,3); await ip.click('#nyert [data-a="ok"]'); assert await until(lambda: st["game"]["ack"],3); await ip.wait_for_timeout(200); assert not await tv.is_visible("#nyert") and await ip.is_visible("text=Még egyszer ugyanez"); print("kiszallas ablak OK")
             # cricket kezi beirassal, visszavonas
             await send("new",config=dict(mode="cricket",legs=1,players=["Anna","Bence"])); await asyncio.sleep(.3); await ip.click("#bev")
             await ip.click('[data-m="3"]'); await ip.click('[data-n="20"]'); await ip.click('[data-n="19"]'); await asyncio.sleep(.3)

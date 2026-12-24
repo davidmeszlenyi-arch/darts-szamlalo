@@ -25,7 +25,7 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "7"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "8"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
@@ -83,7 +83,7 @@ class App:
         self.cfg_path = data / ("beallitasok-demo.json" if demo else "beallitasok.json")
         self.game_path = data / "aktualis-jatek.json"
         self.store = Store(data / ("darts-demo.db" if demo else "darts.db"))
-        self.moved, self.saved, self.stopped = {}, False, False
+        self.moved, self.saved, self.stopped, self.ack = {}, False, False, None
         cfg = read_json(self.cfg_path, {})
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
                                          if k in SETTINGS and not (cfg.get("v") is None and OLD_SETTINGS.get(k) == v)}}
@@ -185,7 +185,7 @@ class App:
     def handle(self, kind, data):
         if kind == "dart" and self.auto and not self.stopped:
             self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True)
-        elif kind == "cleared" and self.auto and not self.stopped:
+        elif kind == "cleared" and self.auto and not self.stopped and not self.game.state["legwon"]:     # kiszállás után a felugró ablakból megy tovább
             self.game.next(only_if_darts=True)
         if kind == "moved":
             if data["mm"] is None:
@@ -193,6 +193,13 @@ class App:
             else:
                 self.moved[data["cam"]] = data["mm"]
             self.push()
+            return
+        if kind == "synced":
+            miss = f" Figyelem: {data['total'] - data['cams']} kamera nem ad képet." if data["cams"] < data["total"] else ""
+            text = ("A tábla üres, jöhet a következő dobás." if data["empty"] else "A tábla képe nagyon megváltozott. Vedd el, ami takarja, vagy üres táblánál nyomd meg a Kamerák oldalon a Kalibrálást." if data["unclear"]
+                    else f"{data['added']} kimaradt nyilat pótoltam. Nézd meg, jó-e, és ha nem, koppints rá." if data["added"] else "Nem látok több nyilat. Ha mégis kimaradt egy, koppints az üres mezőre, és írd be.")
+            self.changed()
+            self.push(dict(type="note", text="Frissítve. " + text + miss, error=False))
             return
         if kind == "dart":
             self.last = dict(data, t=time.time())
@@ -285,7 +292,7 @@ class App:
             cams.append({k: c[k] for k in CAM_DEFAULT if k != "calib"} | dict(
                 on=cam is not None, error=cam.error if cam else None, size=size, fps=round(cam.fps) if cam else 0,
                 calibrated=cal is not None, drops=len(cam.drops) if cam else 0, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
-        return dict(type="state", active=self.active, version=VERSION, game=self.game.state | dict(stopped=self.stopped), detector=self.detector.state, auto=self.auto, cameras=cams,
+        return dict(type="state", active=self.active, version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
                     settings=self.settings, demo=self.demo, found=self.found, busy=self.busy, last=getattr(self, "last", None),
                     url=f"http://{lan_ip()}:{self.port}", url2=host_url(self.port), cal_names=B.CAL_NAMES, profiles=self.store.players(), modes=MODES)
 
@@ -302,7 +309,7 @@ class App:
         if slot is not None and slot not in (0, 1, 2):
             raise ValueError("Ismeretlen kamera.")
         if self.stopped and c in ("dart", "correct", "next", "undo"):
-            raise ValueError("A meccs le van állítva. Folytasd, vagy indíts új játékot.")
+            raise ValueError("Nincs futó meccs. Indíts új játékot.")
         if c in ("dart", "correct"):
             n, mul = int(m["n"]), int(m["m"])
             if not ((n == 0 and mul == 0) or (n == 25 and mul in (1, 2)) or (1 <= n <= 20 and mul in (1, 2, 3))):
@@ -312,10 +319,17 @@ class App:
             g.next()
         elif c == "stop":
             if g.state["winner"] is None:
-                self.stopped = True
-                self.store.save_match(g)
-        elif c == "resume":
-            self.stopped = False
+                self.store.drop_match(g.id)
+                self.game, self.saved, self.stopped = Game(g.config), False, True
+        elif c == "ack":
+            self.ack = (g.id, len(g.events))
+        elif c == "resync":
+            if not any(cam and cam.calib for cam in self.cams):
+                raise ValueError("Nincs kalibrált kamera. Nyisd meg a Kamerák oldalt.")
+            for i, cam in enumerate(self.cams):                         # az elakadt kamera újraindul
+                if cam and (cam.error or time.time() - cam.last > 1.5):
+                    await asyncio.to_thread(self.open_cam, i)
+            self.detector.resync([] if self.stopped or g.state["bull"] else g.state["visit"])
         elif c == "update":
             new = await asyncio.to_thread(latest)
             if new is None:

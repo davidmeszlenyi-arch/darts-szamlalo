@@ -14,6 +14,9 @@ from .calibration import drift
 _GAMMA = np.array([255 * (i / 255) ** 0.6 for i in range(256)]).round().astype(np.uint8)
 
 
+TIPLEN = 24     # a hegy hossza a képen (px, 1280 széles képnél)
+
+
 def prep(frame):
     return cv2.LUT(cv2.GaussianBlur(frame, (5, 5), 0), _GAMMA)
 
@@ -28,7 +31,7 @@ def diff_mask(ref, cur, thr):
     return cv2.threshold(d, thr, 255, cv2.THRESH_BINARY)[1]
 
 
-def find_axes(mask, cal, limit=3):
+def find_axes(mask, cal, limit=3, wide=1.35):
     """Egymás után legfeljebb három nyíl ugyanazon a különbségképen (gyors dobásoknál összeérhetnek)."""
     out, m = [], mask.copy()
     for _ in range(limit):
@@ -36,8 +39,18 @@ def find_axes(mask, cal, limit=3):
         if not o:
             break
         out.append(o)
-        cv2.line(m, o["p0"], o["p1"], 0, o["width"])
+        cv2.line(m, o["p0"], o["p1"], 0, max(1, int(o["width"] * wide)))
     return out
+
+
+def all_axes(mask, cal, limit=4):
+    """Több, egymást takaró nyíl: többféle szétválasztás minden eltérő tengelye. A kamerák összevetése választ közülük."""
+    out = []
+    for wide in (1.35, 0.8, 0.5):
+        for o in find_axes(mask, cal, limit, wide):
+            if not any(abs(o["n"] @ q["n"]) > 0.996 and np.linalg.norm(o["tip"] - q["tip"]) < 9 for q in out):
+                out.append(o)
+    return out[:7]
 
 
 def find_axis(mask, cal):
@@ -126,21 +139,31 @@ def find_axis(mask, cal):
     ends = [bt[narrow].min(), bt[narrow].max()]
     tip_i = int(np.argmax([abs(e - wide_t) for e in ends]))
     ti = np.argmin(np.abs(bt - ends[tip_i]))
+    # a tengely a hegy látható végén menjen át: takart nyílnál a test egyik széle elhúzná
+    near = narrow & (np.abs(bt - ends[tip_i]) <= TIPLEN * u)
+    if near.sum() >= 2:
+        line[2] -= float(np.median(und[near] @ line[:2] + line[2]))
     tu = und[ti] - (line[:2] @ und[ti] + line[2]) * line[:2]
     q = cal.Hi @ np.append(tu, 1)
     nrm, d = cal.line_to_board(line)
     e0, e1 = ctr + axis * (t.min() - 12 * u), ctr + axis * (t.max() + 12 * u)
-    return dict(p0=tuple(int(v) for v in e0), p1=tuple(int(v) for v in e1), width=int(max(np.percentile(bw, 98) * 1.35, 14 * u)), n=nrm, d=float(d), tip=q[:2] / q[2] * B.R_DOUBLE_OUT, length=float(length / u))
+    nt = bt[narrow]
+    return dict(cal=cal, mid=ctr + axis * nt.mean(), span=float(max(np.ptp(nt), 20 * u)), p0=tuple(int(v) for v in e0), p1=tuple(int(v) for v in e1), width=int(max(np.percentile(bw, 98) * 1.0, 14 * u)), n=nrm, d=float(d), tip=q[:2] / q[2] * B.R_DOUBLE_OUT, length=float(length / u))
 
 
 def _solve(obs, tip_sigma):
-    A, y = [], []
-    for o in obs:
-        A.append(o["n"]); y.append(o["d"])
-        if tip_sigma:
+    """Súlyozott metszéspont. Minél rövidebb és minél távolabbi darabot látunk a nyílból, annál bizonytalanabb a tengelye a hegynél."""
+    w = np.ones(len(obs))
+    for it in range(3):
+        A, y = [], []
+        for o, k in zip(obs, w):
+            A.append(o["n"] * k); y.append(o["d"] * k)
             A += [[1 / tip_sigma, 0], [0, 1 / tip_sigma]]
             y += list(o["tip"] / tip_sigma)
-    p = np.linalg.lstsq(np.array(A), np.array(y), rcond=None)[0]
+        p = np.linalg.lstsq(np.array(A), np.array(y), rcond=None)[0]
+        if it < 2 and np.abs(p).max() < 400:
+            w = np.array([1 / math.sqrt(1 + 12 * (np.linalg.norm(o["cal"].project([p])[0] - o["mid"]) / o["span"]) ** 2) for o in obs])
+            w = w / w.max()
     return p, max(abs(o["n"] @ p - o["d"]) for o in obs)
 
 
@@ -190,6 +213,11 @@ def assign(axes, ncams):
         if best is None:
             break
         x, y, low = fuse(best[2])
+        if any(math.hypot(x - q[0], y - q[1]) < 5 for q in out):        # ugyanaz a nyíl még egyszer
+            for a, o in zip(left, best[1]):
+                if o:
+                    a[:] = [q for q in a if q is not o]
+            continue
         out.append((x, y, low or len(best[2]) < min(3, ncams), len(best[2])))
         for a, o in zip(left, best[1]):
             if o:
@@ -265,12 +293,89 @@ class Detector(threading.Thread):
         self.get_cams, self.settings, self.on_event = get_cams, settings, on_event
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
-        self.debug = {}
+        self.debug, self._sync = {}, None
+        self.board = []         # a legutóbbi üres tábla óta mért nyilak helye
         self.log, self.shots = deque(maxlen=900), deque(maxlen=8)       # hibajelentéshez
 
     def reset(self):
         """Az aktuális képet veszi üres táblának."""
         self._reset.set()
+
+    def resync(self, known):
+        """Rendezés kérése. known: a mostani körben már beírt dobások."""
+        self._sync = (time.time(), list(known))
+
+    def _resync(self, live, known, base, total):
+        """A tábla mostani képe az üres táblához mérve: üres-e, és van-e rajta még be nem írt nyíl?"""
+        mn = self.settings["min_change"]
+        ve = np.array([v.changed(v.empty[1], base) for v in live.values()])
+        self.note("rendezés", {s: v for s, v in live.items() if v.ref}, known=len(known), change=ve.round(4).tolist())
+        res = dict(added=0, empty=False, unclear=False, cams=len(live), total=total)
+        for v in live.values():
+            v.ref = (v.full, v.half)
+        self.count = len(known)
+        if (ve < mn).sum() > len(ve) / 2 and ve.max() < 4 * mn:
+            res["empty"] = True
+            self.count, self.board = 0, []
+            for v in live.values():
+                v.empty = v.ref
+            if known:
+                self.on_event("cleared", None)
+        elif np.median(ve) > self.settings["hand"]:
+            res["unclear"] = True
+            if not known:
+                for v in live.values():
+                    v.empty = v.ref
+        elif len(known) < 3:
+            axes = []
+            for v in live.values():
+                m = diff_mask(prep(v.empty[0]), prep(v.full), v.thr(base))
+                a = all_axes(cv2.bitwise_and(m, cv2.resize(v.wide, (m.shape[1], m.shape[0]), interpolation=cv2.INTER_NEAREST)), v.cal, 4)
+                axes.append([o for o in a if np.linalg.norm(o["tip"]) < 400])
+            found = [f for f in assign(axes, len(live)) if math.hypot(f[0], f[1]) <= 230 and (f[3] >= 2 or len(live) == 1)]
+            for d in known:                                              # a már beírtak kipárosítása: hely szerint, kézzel beírtnál mező szerint
+                if not found:
+                    break
+                if d.get("x") is not None:
+                    k = min(range(len(found)), key=lambda i: math.hypot(found[i][0] - d["x"], found[i][1] - d["y"]))
+                else:
+                    k = next((i for i, f in enumerate(found) if B.score_at(f[0], f[1]) == (d["n"], d["m"])), None)
+                    k = 0 if k is None else k
+                found.pop(k)
+            # amit korábban mértünk, de nincs beírva: csak akkor pótoljuk, ha a helyén most is van valami
+            seen = list(self.board)
+            for d in known:
+                if seen:
+                    if d.get("x") is not None:
+                        k = min(range(len(seen)), key=lambda i: math.hypot(seen[i][0] - d["x"], seen[i][1] - d["y"]))
+                        if math.hypot(seen[k][0] - d["x"], seen[k][1] - d["y"]) > 8:
+                            continue
+                    else:
+                        k = next((i for i, f in enumerate(seen) if B.score_at(f[0], f[1]) == (d["n"], d["m"])), None)
+                        if k is None:
+                            continue
+                    seen.pop(k)
+            for q in seen:
+                k = next((i for i, f in enumerate(found) if math.hypot(q[0] - f[0], q[1] - f[1]) < 8), None)
+                if k is not None:                                        # a dobáskori mérés pontosabb
+                    found[k] = (*q[:2], *found[k][2:])
+                    continue
+                hit = 0
+                for v in live.values():
+                    px = v.cal.project([q[:2]])[0] / 2
+                    m = np.zeros(v.half.shape[:2], np.uint8)
+                    cv2.circle(m, (int(px[0]), int(px[1])), 7, 255, -1)
+                    hit += cv2.countNonZero(cv2.bitwise_and(diff_mask(v.empty[1], v.half, v.thr(base)), m)) >= 6
+                if hit >= min(2, len(live)):
+                    found.append((q[0], q[1], True, hit))
+            for x, y, _, c in found[:3 - len(known)]:
+                self.board.append((x, y))
+                n, mul = B.score_at(x, y)
+                self.count += 1
+                res["added"] += 1
+                self.on_event("dart", dict(n=n, m=mul, x=round(x, 1), y=round(y, 1), low=True, cams=c))
+        self._set("ready")
+        self.on_event("synced", res)
 
     def _set(self, s):
         if s != self.state:
@@ -325,11 +430,14 @@ class Detector(threading.Thread):
                 self._set("off")
                 time.sleep(0.2)
                 continue
-            nk = tuple((s, id(c), id(cal)) for s, (c, cal) in sorted(cams.items()))
+            nk = tuple((s, cal.H.tobytes(), cal.k) for s, (c, cal) in sorted(cams.items()))
             if nk != key or self._reset.is_set():
                 self._reset.clear()
                 key, self.count, suspect = nk, 0, {}
-                V = {}
+                V, self.board = {}, []
+            for s, (c, _) in cams.items():                               # újranyitott kamera: a korábbi üres tábla képe érvényes marad
+                if s in V and V[s].cam is not c:
+                    V[s].cam, V[s].fid = c, -1
             for s, (c, cal) in cams.items():                             # a később éledő kamera menet közben csatlakozik
                 f = c.frame
                 if s not in V and f is not None:
@@ -356,6 +464,12 @@ class Detector(threading.Thread):
                 last_check = 0
                 continue
             still = all(v.still(st["settle"], now) for v in live.values())
+            if self._sync:
+                t0, known = self._sync
+                if (still and len(live) == len(cams)) or now - t0 > 6:
+                    self._sync = None
+                    self._resync(live, known, base, len(cams))
+                continue
             vs = {s: v.changed(v.ref[1], base) for s, v in live.items()}
             arr = np.array(list(vs.values()))
             ms = 0.9 * ms + 0.1 * (time.time() - now) * 1000
@@ -382,7 +496,7 @@ class Detector(threading.Thread):
                     take()
                     for v in live.values():
                         v.empty = v.ref
-                    self.count = 0
+                    self.count, self.board = 0, []
                     self._set("ready")
                     self.note("kiszedve")
                     self.on_event("cleared", None)
@@ -464,4 +578,5 @@ class Detector(threading.Thread):
             take(); self._set("ready")
             for h in hits:
                 self.count += 1
+                self.board.append((h["x"], h["y"]))
                 self.on_event("dart", h)

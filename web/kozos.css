@@ -62,3 +62,8 @@ body.sáv{padding-top:64px}body.sáv #kij{height:calc(100dvh - 64px)}body.sáv #
 @media(max-height:620px){.anyil button{height:44px;font-size:24px}.aszor button,.aszam button{height:44px;min-height:0}}
 #alszik{position:fixed;inset:0;background:var(--posztó);z-index:96;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;text-align:center;padding:20px}#alszik button{font-size:clamp(26px,5vw,44px);padding:22px 48px}
 #kij footer.áll{background:#5a4a1c}
+#nyert{background:var(--szizál);color:var(--fekete);border:0;border-radius:12px;padding:26px 30px;width:min(620px,95vw);max-height:96dvh;overflow:auto;margin:auto;text-align:center}#nyert::backdrop{background:#000c}
+#nyert h2{font-size:clamp(28px,5vw,46px);line-height:1.1;margin:8px 0}#nyert p{font-size:20px;margin-bottom:14px}#nyert p b{font:700 1.5em/1 var(--szám)}#nyert p.kis{font-size:16px;margin:18px 0 8px}
+.ny-toll{display:flex;justify-content:center;gap:4px}#nyert .anyil{max-width:420px;margin:0 auto 16px}#nyert .anyil button{border:2px solid #191716}#nyert button{color:#fff}#nyert .nyíl.k1{color:var(--fekete)}
+#nyert .nagy{background:var(--zöld);color:#fff;font-size:24px;padding:16px 30px;width:100%}
+#kij~#üzenet{bottom:auto;top:84px}

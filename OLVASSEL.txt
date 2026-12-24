@@ -39,6 +39,8 @@ JÁTÉK
 - Névvel is elérhető (http://GEPNEVE.local:8080/ipad): ez akkor is jó, ha a gép IP-címe megváltozik.
 - Három nyíl után szedd ki őket: ha a tábla üres, automatikusan a következő játékos jön.
 - A sárga kérdőjel bizonytalan találatot jelez. Javítás és kézi beírás: a kijelzőn koppints a három nyíl egyikére, és a felugró ablakban add meg az értéket.
+- Frissítés gomb: ha kimaradt egy nyíl vagy lemaradt a program, ezt nyomd meg. Összeveti a táblát a beírt dobásokkal, pótolja a hiányzót, üres táblánál pedig továbblép.
+- Leállítás gomb: félbeszakítja és törli a futó meccset.
 - A Menü gombbal éred el az Új játék, Játékosok, Bajnokság és Kamerák oldalt.
 - Hogy az iPad ne aludjon el: Beállítások > Kijelző és fényerő > Automatikus zárolás > Soha.
 - A címet a wifin bárki megnyithatja, jelszó nincs. Nyilvános wifin ne használd.
