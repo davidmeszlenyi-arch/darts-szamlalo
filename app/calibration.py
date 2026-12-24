@@ -198,8 +198,8 @@ def _digit_template(n, w=64, h=40):
     return cv2.GaussianBlur(t, (5, 5), 0).astype(np.float32)
 
 
-def _number_rotation(img, cal):
-    """A számgyűrű alapján eldönti, melyik szektor a 20-as (36 fokos lépések). -> (lépés, biztos?)"""
+def _number_scores(img, cal):
+    """Mind a 10 lehetséges forgatás (36 fokos lépések) pontszáma a számgyűrű alapján, vagy None."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     H, W, m = 40, 64, 6
     ph, pw = H + 2 * m, W + 2 * m
@@ -215,7 +215,7 @@ def _number_rotation(img, cal):
         patches.append(p.astype(np.float32) if inside > .8 and p.std() > 4 else None)
         ink.append(np.clip(p, 0, None).sum() if inside > .8 else np.nan)
     if sum(p is not None for p in patches) < 8:
-        return 0, False
+        return None
     M = np.full((20, 20), np.nan)
     for j, n in enumerate(B.ORDER):
         t = _digit_template(n)
@@ -225,8 +225,88 @@ def _number_rotation(img, cal):
                               cv2.matchTemplate(p, t[::-1, ::-1].copy(), cv2.TM_CCOEFF_NORMED).max())
     M = M - np.nanmean(M, axis=1, keepdims=True)
     sc = [np.nanmean([M[(j + 2 * s) % 20, j] for j in range(20)]) for s in range(10)]
+    # egy- és kétjegyű számok mintázata: betűtípustól független támpont
+    x = np.arange(pw) - (pw - 1) / 2
+    wide = np.array([np.nan if p is None else np.sqrt((np.clip(p, 0, None).sum(0) * x ** 2).sum() / (np.clip(p, 0, None).sum() + 1e-6)) for p in patches])
+    ok = ~np.isnan(wide)
+    two = np.array([1.0 if n >= 10 else 0.0 for n in B.ORDER])
+    for s in range(10):
+        a, b = wide[ok], np.roll(two, 2 * s)[ok]
+        if a.std() > 1e-6 and b.std() > 1e-6:
+            sc[s] += 0.12 * float(np.corrcoef(a, b)[0, 1])
+    return np.nan_to_num(np.array(sc))
+
+
+def _decide(sc):
     o = np.argsort(sc)[::-1]
-    return int(o[0]) * 2, bool(sc[o[0]] > 0.08 and sc[o[0]] > 1.6 * max(sc[o[1]], 0))
+    return int(o[0]) * 2, bool(sc[o[0]] > 0.14 and sc[o[0]] - sc[o[1]] > 0.09)
+
+
+def _strip(img, cal):
+    """A számgyűrű kiterítve (sugár x szög), helyi kontrasztra normálva. A képen kívüli rész NaN."""
+    g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (5, 5), 0).astype(np.float32)
+    rr, aa = np.meshgrid(np.linspace(180, 218, 12), np.arange(720) * 0.5, indexing="ij")
+    q = cal.project(B.polar(rr.ravel(), aa.ravel()))
+    p = _sample(g, q).reshape(12, 720)
+    out = ((q < 1) | (q > np.array([g.shape[1] - 2, g.shape[0] - 2]))).any(1).reshape(12, 720)
+    pad = np.c_[p[:, -60:], p, p[:, :60]]
+    m = cv2.blur(pad, (61, 12)); d = np.sqrt(np.maximum(cv2.blur(pad * pad, (61, 12)) - m * m, 9))
+    z = cv2.GaussianBlur(((pad - m) / d).astype(np.float32), (7, 3), 0)[:, 60:-60]
+    z[out] = np.nan
+    return z
+
+
+def _match(a, b):
+    """b melyik 36 fokos elforgatása illik a-ra? -> 10 korreláció"""
+    res = []
+    for k in range(10):
+        c = np.roll(b, -72 * k, axis=1)
+        ok = ~(np.isnan(a) | np.isnan(c))
+        x, y = a[ok], c[ok]
+        res.append(float(np.corrcoef(x, y)[0, 1]) if ok.mean() > 0.4 else 0.0)
+    return np.array(res)
+
+
+def align_numbers(shots, fixed=None):
+    """A kamerák számozásának egyeztetése. shots: {kamera: (kép, Calib)}. fixed: olyan kamera, amelyik biztosan jó.
+    -> ({kamera: Calib}, biztos-e)"""
+    ids = list(shots)
+    first = fixed if fixed in shots else ids[0]
+    st = {i: _strip(*shots[i]) for i in ids}
+    rel, linked = {first: 0}, {first: True}
+    for i in ids:
+        if i != first:
+            c = _match(st[first], st[i])
+            o = np.argsort(c)[::-1]
+            rel[i], linked[i] = int(o[0]), bool(c[o[0]] > 0.25 and c[o[0]] - c[o[1]] > 0.12)
+    step, sure = 0, fixed in shots
+    if not sure:
+        total, n = np.zeros(10), 0
+        for i in ids:
+            sc = _number_scores(*shots[i]) if linked[i] else None
+            if sc is not None:
+                total += np.roll(sc, -rel[i]); n += 1
+        if n:
+            step, sure = _decide(total / n)
+    out = {}
+    for i in ids:
+        k = step + 2 * rel[i]
+        if not linked[i]:
+            sc = _number_scores(*shots[i])
+            k, own = _decide(sc) if sc is not None else (0, False)
+            sure = sure and own
+        new = shots[i][1].rotated(k)
+        new.base = shots[i][1].base
+        out[i] = new
+    return out, sure
+
+
+def upright(img, cal, size=420, reach=232.0):
+    """A tábla szemből nézve, a 20-as felül, ahogy a program hiszi."""
+    g = (np.arange(size) + 0.5) / size * 2 * reach - reach
+    x, y = np.meshgrid(g, g)
+    q = cal.project(np.c_[x.ravel(), y.ravel()]).astype(np.float32).reshape(size, size, 2)
+    return cv2.remap(img, q[:, :, 0], q[:, :, 1], cv2.INTER_LINEAR, borderValue=(40, 40, 40))
 
 
 def auto_calibrate(img, previous=None):
@@ -302,10 +382,14 @@ def auto_calibrate(img, previous=None):
     if result is None:
         raise CalibrationError(err)
     cal, rms = result
-    step, sure = _number_rotation(img, cal)
-    if not sure and previous is not None:
+    sc = _number_scores(img, cal)
+    step, sure = _decide(sc) if sc is not None else (0, False)
+    if previous is not None:                             # a korábbi, ellenőrzött számozás erősebb, mint a számfelismerés
         prev = previous.scaled((w, h)).cal_points()
-        step = min(range(0, 20, 2), key=lambda q: np.linalg.norm(cal.rotated(q).cal_points() - prev))
+        gap = [np.linalg.norm(cal.rotated(q).cal_points() - prev, axis=1).mean() for q in range(0, 20, 2)]
+        k = int(np.argmin(gap))
+        if gap[k] < 0.35 * sorted(gap)[1]:
+            step, sure = 2 * k, True
     return cal.rotated(step), rms, sure
 
 

@@ -19,20 +19,20 @@ import numpy as np
 from aiohttp import web, WSMsgType
 from . import board as B
 from . import tournament as T
-from .calibration import Calib, CalibrationError, auto_calibrate, fit, from_points, overlay
+from .calibration import Calib, CalibrationError, align_numbers, auto_calibrate, fit, from_points, overlay, upright
 from .cameras import CAM_DEFAULT, Camera, scan
 from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "12"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "13"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent.parent
 WEB = (Path(sys._MEIPASS) if FROZEN else ROOT) / "web"
-SETTINGS = dict(threshold=20, settle=0.15, hand=0.13, min_change=0.0022)
-OLD_SETTINGS = dict(threshold=28, settle=0.28, min_change=0.0025, hand=0.22)      # a régi változatok alapértékei
+SETTINGS = dict(threshold=20, settle=0.5, hand=0.18, min_change=0.0022)
+OLD_SETTINGS = dict(threshold=(28,), settle=(0.28, 0.15), min_change=(0.0025,), hand=(0.22, 0.13))      # a régi változatok alapértékei
 LIMITS = dict(threshold=(10, 80), settle=(0.1, 1.5), hand=(0.05, 0.6), min_change=(0.0005, 0.02))
 
 
@@ -83,11 +83,11 @@ class App:
         self.cfg_path = data / ("beallitasok-demo.json" if demo else "beallitasok.json")
         self.game_path = data / "aktualis-jatek.json"
         self.store = Store(data / ("darts-demo.db" if demo else "darts.db"))
-        self.reopened = {}
+        self.reopened, self.ask20 = {}, False
         self.moved, self.saved, self.stopped, self.ack = {}, False, False, None
         cfg = read_json(self.cfg_path, {})
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
-                                         if k in SETTINGS and not (cfg.get("v", 0) < 10 and OLD_SETTINGS.get(k) == v)}}
+                                         if k in SETTINGS and not (cfg.get("v", 0) < 13 and v in OLD_SETTINGS.get(k, ()))}}
         self.camcfg = [{**CAM_DEFAULT, **c} for c in (cfg.get("cameras") or [{}, {}, {}])[:3]]
         self.auto_state = {"on": True, **cfg.get("frissites", {})}
         self.checked, self.touched_at = 0.0, time.time()
@@ -182,7 +182,7 @@ class App:
         self.cams[i] = cam
 
     def save_cfg(self):
-        write_json(self.cfg_path, dict(v=10, frissites=self.auto_state, settings=self.settings, cameras=self.camcfg))
+        write_json(self.cfg_path, dict(v=13, frissites=self.auto_state, settings=self.settings, cameras=self.camcfg))
 
     def set_calib(self, i, cal):
         self.moved.pop(i, None)
@@ -217,6 +217,10 @@ class App:
     def handle(self, kind, data):
         if kind == "dart" and self.auto and not self.stopped:
             self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True)
+            if data.get("unknown") and self.game.events and self.game.events[-1]["t"] == "dart":
+                self.game.events[-1]["unknown"] = True
+                self.game.replay()
+                self.push(dict(type="note", text="Egy nyilat nem tudtam megmérni. Koppints a kérdőjelre, és írd be az értékét.", error=False))
         elif kind == "cleared" and self.auto and not self.stopped and not self.game.state["legwon"]:     # kiszállás után a felugró ablakból megy tovább
             self.game.next(only_if_darts=not (data or {}).get("force"), fill=True)
         elif kind == "fell" and self.auto and not self.stopped:
@@ -227,6 +231,15 @@ class App:
                 self.changed()
                 self.push(dict(type="note", text=f"Kiesett egy nyíl: {d['label']} helyett 0. Ha mégis bent van, koppints rá.", error=False))
                 return
+        if kind == "turned":                            # a dobások elárulták, hogy egy kamera számozása el van forgatva
+            cam = self.cams[data["cam"]]
+            if cam and cam.calib:
+                new = cam.calib.rotated(data["by"])
+                new.base = cam.calib.base
+                self.set_calib(data["cam"], new)
+                self.push()
+                self.push(dict(type="note", text=f"A(z) {data['cam'] + 1}. kamera számozása el volt fordulva, kijavítottam. Szedd ki a nyilakat, és ha hibás dobás maradt bent, javítsd.", error=False))
+            return
         if kind == "refit":
             cam = self.cams[data["cam"]]
             if cam and cam.calib:
@@ -254,6 +267,8 @@ class App:
 
     def changed(self):
         self.touched_at = time.time()
+        g = self.game.state
+        self.detector.full = not g["bull"] and not self.stopped and (len(g["visit"]) >= 3 or g["legwon"] or g["bust"])
         write_json(self.game_path, dict(id=self.game.id, config=self.game.config, events=self.game.events, stopped=self.stopped))
         over = self.game.state["winner"] is not None
         if over or self.saved:
@@ -340,7 +355,7 @@ class App:
             cams.append({k: c[k] for k in CAM_DEFAULT if k != "calib"} | dict(
                 on=cam is not None, error=cam.error if cam else None, size=size, fps=round(cam.fps) if cam else 0,
                 calibrated=cal is not None, drops=len(cam.drops) if cam else 0, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
-        return dict(type="state", why=self.why(), thrown=self.detector.count, active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
+        return dict(type="state", ask20=self.ask20, why=self.why(), thrown=self.detector.count, active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
                     settings=self.settings, demo=self.demo, found=self.found, busy=self.busy, last=getattr(self, "last", None),
                     url=f"http://{lan_ip()}:{self.port}", url2=host_url(self.port), cal_names=B.CAL_NAMES, profiles=self.store.players(), modes=MODES)
 
@@ -406,7 +421,8 @@ class App:
             for i, cam in enumerate(self.cams):                         # az elakadt kamera újraindul
                 if cam and (cam.error or time.time() - cam.last > 1.5):
                     await asyncio.to_thread(self.open_cam, i)
-            self.detector.resync([] if self.stopped or g.state["bull"] else g.state["visit"])
+            # a körben lévő dobásokat csak a rendezés pillanatában kérdezzük le: közben még beíródhat egy nyíl
+            self.detector.resync(lambda: [] if self.stopped or self.game.state["bull"] else self.game.state["visit"])
         elif c == "update":
             new = await asyncio.to_thread(latest)
             if new is None:
@@ -471,6 +487,8 @@ class App:
                 self.busy = None
         elif c == "camera" and not self.demo:
             conf, vals = self.camcfg[slot], m["values"]
+            if "index" in vals:
+                conf["ok20"] = False
             reopen = False
             if "index" in vals:
                 idx = None if vals["index"] is None else max(0, min(20, int(vals["index"])))
@@ -504,21 +522,49 @@ class App:
             if not todo:
                 raise ValueError("Előbb válassz kamerát.")
             self.busy = "Kalibrálás…"; self.push()
-            notes = []
+            notes, shots, sure_all = [], {}, True
             try:
                 for i in todo:
                     try:
                         cam = self.cams[i]
                         img = await asyncio.to_thread(self.average, cam)
-                        cal, rms, sure = await asyncio.to_thread(auto_calibrate, img, cam.calib)
+                        cal, rms, sure = await asyncio.to_thread(auto_calibrate, img, cam.calib if self.camcfg[i].get("ok20") else None)
                         cal.base = await asyncio.to_thread(self.baseline, img, cal)
-                        self.set_calib(i, cal)
-                        notes.append(f"{i+1}. kamera: kész, illesztési hiba {rms:.1f} mm.".replace(f"{rms:.1f}", f"{rms:.1f}".replace(".", ",")) + ("" if sure else " A számokat nem ismertem fel biztosan: nézd meg, a 20-as jó helyen van-e, és ha nem, forgasd el."))
+                        shots[i] = (img, cal)
+                        if not self.camcfg[i].get("ok20"):
+                            sure_all = False
+                        notes.append(f"{i+1}. kamera: kész, illesztési hiba {rms:.1f} mm.".replace(f"{rms:.1f}", f"{rms:.1f}".replace(".", ",")))
                     except CalibrationError as e:
                         notes.append(f"{i+1}. kamera: {e}")
+                if shots and not sure_all:                              # a számozás egyeztetése a kamerák között
+                    known = next((i for i in shots if self.camcfg[i].get("ok20")), None)
+                    cals, _ = await asyncio.to_thread(align_numbers, shots, known)
+                    shots = {i: (shots[i][0], cals[i]) for i in shots}
+                for i, (_, cal) in shots.items():
+                    self.set_calib(i, cal)
             finally:
                 self.busy = None
+            if shots and not sure_all:
+                self.ask20 = True
             return "\n".join(notes)
+        elif c == "ok20":                                               # a felhasználó megnézte: jó helyen van a 20-as
+            for i, cam in enumerate(self.cams):
+                if cam and cam.calib:
+                    self.camcfg[i]["ok20"] = True
+            self.ask20 = False
+            self.save_cfg()
+        elif c == "set20":                                              # a felhasználó rákoppintott az igazi 20-asra
+            cam = self.cams[slot]
+            if not cam or not cam.calib or cam.frame is None:
+                raise ValueError("Előbb kalibráld a kamerát.")
+            new = cam.calib.rotated(int(m["sector"]) % 20)
+            new.base = cam.calib.base
+            if int(m["sector"]) % 2:
+                raise ValueError("Az nem a 20-as: ott világos mező van. Koppints pontosan a 20-as számra.")
+            shots = {i: (q.frame.copy(), new if i == slot else q.calib) for i, q in enumerate(self.cams) if q and q.calib and q.frame is not None}
+            cals, _ = await asyncio.to_thread(align_numbers, shots, slot)
+            for i, cal in cals.items():
+                self.set_calib(i, cal)
         elif c in ("manual", "rotate"):
             cam = self.cams[slot]
             if not cam or cam.frame is None:
@@ -659,6 +705,14 @@ class App:
             raise web.HTTPNotFound()
         return web.Response(body=j, content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
+    async def straight(self, req):
+        cam = self.cams[int(req.match_info["slot"])]
+        if not cam or not cam.calib or cam.frame is None:
+            raise web.HTTPNotFound()
+        f = cam.frame
+        img = await asyncio.to_thread(upright, f, cam.calib.scaled((f.shape[1], f.shape[0])))
+        return web.Response(body=self.jpeg(img, 88), content_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
     async def thumb(self, req):
         i = int(req.match_info["i"])
         for cam, c in zip(self.cams, self.camcfg):
@@ -722,6 +776,7 @@ class App:
         app.router.add_get("/ws", self.ws)
         app.router.add_get("/elo/{slot:[0-2]}", self.live)
         app.router.add_get("/kep/{slot:[0-2]}", self.still)
+        app.router.add_get("/szembol/{slot:[0-2]}", self.straight)
         app.router.add_get("/talalt/{i:[0-9]+}", self.thumb)
 
         async def start(_):

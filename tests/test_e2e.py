@@ -35,7 +35,12 @@ async def main():
                 await p.goto("http://127.0.0.1:8099"+u); await p.wait_for_timeout(900); return p
             cam=await page("/kamerak",1500,950)
             await cam.click("#mind"); assert await until(lambda: all(c["calibrated"] for c in st["cameras"]),40); await asyncio.sleep(1); print(notes)
-            await cam.wait_for_timeout(3000); await cam.screenshot(path=SHOT+"/kamerak.png",full_page=True)
+            await cam.wait_for_selector("#husz[open]"); await cam.wait_for_timeout(1500); await cam.screenshot(path=SHOT+"/husz.png")
+            old=[c["points"] for c in st["cameras"]]; b=await (await cam.query_selector('#husz [data-h="1"] img')).bounding_box(); import math as mm
+            await cam.mouse.click(b["x"]+b["width"]*(.5+.42*mm.sin(mm.radians(72))),b["y"]+b["height"]*(.5-.42*mm.cos(mm.radians(72)))); await asyncio.sleep(3)
+            assert all(np.linalg.norm(np.array(x)-c["points"])>50 for x,c in zip(old,st["cameras"])),"a tobbi kamera nem igazodott"
+            await cam.wait_for_timeout(800); await cam.mouse.click(b["x"]+b["width"]*(.5-.42*mm.sin(mm.radians(72))),b["y"]+b["height"]*(.5-.42*mm.cos(mm.radians(72)))); await asyncio.sleep(3); assert all(np.linalg.norm(np.array(x)-c["points"])<8 for x,c in zip(old,st["cameras"])); print("20-as megadasa OK")
+            await cam.click('#husz [data-j="1"]'); await cam.wait_for_timeout(1500); await cam.screenshot(path=SHOT+"/kamerak.png",full_page=True)
             await cam.click('[data-a="kézi"][data-i="1"]'); await cam.wait_for_timeout(800); await cam.screenshot(path=SHOT+"/kezi.png"); n=len(notes); await cam.click("#ment"); await asyncio.sleep(3); print(notes[n:]); 
             await send("new",config=dict(mode="x01",start=501,legs=2,sets=2,players=["Anna","Bence"]))
             tv=await page("/",1600,900); ip=await page("/ipad",1180,820)
@@ -79,7 +84,7 @@ async def main():
             await ip.click("text=Újra ugyanez"); assert await until(lambda: not st["game"]["stopped"],3); print("leallitas OK")
             # rendezes: kimaradt nyil potlasa, kihagyott kiszedes
             for dx,dy in ((80,36),(-70,75),(5,103)):
-                await send("new",config=dict(mode="x01",start=501,legs=2,players=["Anna","Bence"])); await send("demo_takeout"); await asyncio.sleep(3); await send("auto",on=False); await send("demo_throw",x=0,y=-60); await asyncio.sleep(1.2); await send("demo_throw",x=dx,y=dy); await asyncio.sleep(1.2); await send("auto",on=True)
+                await send("new",config=dict(mode="x01",start=501,legs=2,players=["Anna","Bence"])); await send("demo_takeout"); await asyncio.sleep(3); await send("auto",on=False); await send("demo_throw",x=0,y=-60); await asyncio.sleep(1.9); await send("demo_throw",x=dx,y=dy); await asyncio.sleep(1.9); await send("auto",on=True)
                 assert not st["game"]["visit"]; await send("dart",n=20,m=1); await asyncio.sleep(.3); await ip.click("text=Frissítés"); assert await until(lambda: len(st["game"]["visit"])==2,9),(st["game"]["visit"],notes)
                 print("rendezes:",[(d["label"],d["low"]) for d in st["game"]["visit"]]); assert st["game"]["visit"][1]["label"]==B.label(*B.score_at(dx,dy)); await ip.wait_for_timeout(300); await ip.screenshot(path=SHOT+"/rend.png"); await asyncio.sleep(1.3)
             await asyncio.sleep(1.6); await ip.click("text=Frissítés"); await asyncio.sleep(2); assert len(st["game"]["visit"])==2; print(notes[-1])

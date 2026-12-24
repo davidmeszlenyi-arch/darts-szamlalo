@@ -6,7 +6,7 @@ import time
 import cv2
 
 BACKEND = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
-CAM_DEFAULT = dict(index=None, width=1280, height=720, fps=30, autofocus=True, focus=0, auto_exposure=True, exposure=-6, calib=None)
+CAM_DEFAULT = dict(index=None, width=1280, height=720, fps=30, autofocus=True, focus=0, auto_exposure=True, exposure=-6, calib=None, ok20=False)
 _open_lock = threading.Lock()
 
 

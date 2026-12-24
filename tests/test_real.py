@@ -20,11 +20,11 @@ for i,a in enumerate((0,120,240)):
     s=S.SimCamera(w,a); c=Camera(i,{},Src(s,i)); f=s.read()[1]; c.calib=C.auto_calibrate(f)[0]; c.calib.base=C.fit(f,c.calib); c.start(); cams.append(c)
 ev=[]; d=Detector(lambda:cams,dict(M.SETTINGS),lambda k,v:ev.append((k,v,time.time()))); d.start(); time.sleep(2)
 for c in cams: c.source.on=True
-time.sleep(7); n=got=ok=adv=ghost=near=0; lat=[]; N=9
+time.sleep(7); n=got=ok=adv=ghost=near=0; lat=[]; N=6
 for v in range(N):
     ev.clear(); want=[]
     for k in range(3):
-        x,y=np.random.uniform(-115,115,2); t=time.time(); w.throw(x,y); want.append((B.score_at(x,y),B.wire_distance(x,y))); time.sleep(.15 if quick and k==2 else 1.1)
+        x,y=np.random.uniform(-115,115,2); t=time.time(); w.throw(x,y); want.append((B.score_at(x,y),B.wire_distance(x,y))); time.sleep(.15 if quick and k==2 else 1.9)
         e=[q for q in ev if q[0]=="dart" and q[2]>t]; lat+= [e[0][2]-t] if e else []
     w.takeout(); time.sleep(1.1); [c.source.new() for c in cams]; time.sleep(2.4)
     h=[(q[1]["n"],q[1]["m"]) for q in ev if q[0]=="dart"]; got+=len(h); n+=3; cl=[i for i,q in enumerate(ev) if q[0]=="cleared"]; fell=sum(q[0]=="fell" for q in ev); fells=globals().get("fells",0)+fell; adv+=len(cl)==1

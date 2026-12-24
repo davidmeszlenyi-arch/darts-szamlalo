@@ -18,7 +18,7 @@ function csatlakozas(rajzol,role="",egyeb){
 function nyilOsztaly(d){if(!d)return"nyíl";let k;
   if(d.n===0)k="m";else if(d.n===25)k=d.m===2?"r":"g";else{const p=SORREND.indexOf(d.n)%2===0;k=d.m===1?(p?"k0":"k1"):(p?"r":"g")}
   return"nyíl "+k+(d.n===0?" szöveges":"")+(d.low?" low":"")+(d.ignored?" ig":"")}
-const nyilFelirat=d=>!d?"":d.fell?"Kiesett":d.n===0?"Mellé":d.label==="BULL"?"Bull":d.label;
+const nyilFelirat=d=>!d?"":d.fell?"Kiesett":d.unknown?"?":d.n===0?"Mellé":d.label==="BULL"?"Bull":d.label;
 const pont=(r,a)=>{a=a*Math.PI/180;return[r*Math.sin(a),-r*Math.cos(a)]};
 function tablaSvg(darts=[]){
   const iv=(r0,r1,i,c)=>{const a=i*18-9,b=a+18,p=[pont(r1,a),pont(r1,b),pont(r0,b),pont(r0,a)].map(q=>q.map(v=>v.toFixed(1)).join(" "));

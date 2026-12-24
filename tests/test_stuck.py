@@ -9,7 +9,7 @@ async def main():
     np.random.seed(3); a=M.App(True,Path(tempfile.mkdtemp()),8096); r=web.AppRunner(a.routes()); await r.setup(); await asyncio.sleep(2)
     print(await a.command(dict(cmd="calibrate",force=True))); await asyncio.sleep(2.5); w=a.world; bad=0
     G=lambda: a.game.state
-    async def throw(n=1,t=1.2):
+    async def throw(n=1,t=1.9):
         for _ in range(n): w.throw(*np.random.uniform(-100,100,2)); await asyncio.sleep(t)
     async def take(): w.takeout(); await asyncio.sleep(3)
     async def new(): await a.command(dict(cmd="new",config=dict(mode="x01",start=501,legs=2,players=["A","B","C"])))
