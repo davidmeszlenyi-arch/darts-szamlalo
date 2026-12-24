@@ -25,7 +25,7 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "8"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "9"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)

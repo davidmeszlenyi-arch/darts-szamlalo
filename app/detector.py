@@ -238,6 +238,7 @@ class _View:
         self.motion, self.hist, self.noise = 0.0, deque(maxlen=90), deque(maxlen=60)
         self.calm, self.since, self.seen = 0, None, 0.0
         self.ref = self.empty = None
+        self.gap, self.seq = False, 0          # seq: melyik közös állapothoz tartozik a viszonyítási kép
 
     def thr(self, base):
         """Zajos vagy villódzó képnél magasabb a képpontonkénti küszöb."""
@@ -254,7 +255,7 @@ class _View:
         if f is None or self.cam.fid == self.fid:
             return False
         if self.seen and now - self.seen > 0.7:         # kiesett egy időre: a régi viszonyítási kép már nem érvényes
-            self.ref, self.half, self.calm, self.since = None, None, 0, None
+            self.gap, self.half, self.calm, self.since = True, None, 0, None
         self.fid, self.seen = self.cam.fid, now
         half = prep(cv2.resize(f, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA))
         if self.half is not None and self.half.shape == half.shape == (*self.mask.shape, 3):
@@ -294,6 +295,7 @@ class Detector(threading.Thread):
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
         self.debug, self._sync = {}, None
+        self.seq, self.unsure = 0, False        # unsure: lehet a táblán be nem számolt nyíl
         self.board = []         # a legutóbbi üres tábla óta mért nyilak helye
         self.log, self.shots = deque(maxlen=900), deque(maxlen=8)       # hibajelentéshez
 
@@ -311,12 +313,13 @@ class Detector(threading.Thread):
         ve = np.array([v.changed(v.empty[1], base) for v in live.values()])
         self.note("rendezés", {s: v for s, v in live.items() if v.ref}, known=len(known), change=ve.round(4).tolist())
         res = dict(added=0, empty=False, unclear=False, cams=len(live), total=total)
+        self.seq += 1
         for v in live.values():
-            v.ref = (v.full, v.half)
+            v.ref, v.seq = (v.full, v.half), self.seq
         self.count = len(known)
         if (ve < mn).sum() > len(ve) / 2 and ve.max() < 4 * mn:
             res["empty"] = True
-            self.count, self.board = 0, []
+            self.count, self.board, self.unsure = 0, [], False
             for v in live.values():
                 v.empty = v.ref
             if known:
@@ -369,7 +372,8 @@ class Detector(threading.Thread):
                 if hit >= min(2, len(live)):
                     found.append((q[0], q[1], True, hit))
             for x, y, _, c in found[:3 - len(known)]:
-                self.board.append((x, y))
+                if not any(math.hypot(x - q[0], y - q[1]) < 8 for q in self.board):
+                    self.board.append((x, y))
                 n, mul = B.score_at(x, y)
                 self.count += 1
                 res["added"] += 1
@@ -419,8 +423,11 @@ class Detector(threading.Thread):
         if len(xs) < 30:
             return 0
         q = v.cal.unproject(np.c_[xs, ys] * 6.0)
+        q = q[np.hypot(q[:, 0], q[:, 1]) > 90]                           # középen egyetlen nyíl is sok szektort érint
+        if len(q) < 30:
+            return 0
         n = np.bincount(((np.degrees(np.arctan2(q[:, 0], -q[:, 1])) % 360) // 30).astype(int), minlength=12)
-        return int((n > 0.02 * len(xs)).sum())
+        return int((n > 0.02 * len(q)).sum())
 
     def _loop(self):
         V, key, hand_since, last_check, suspect, last_log, ms = {}, None, 0, 0, {}, 0, 0.0
@@ -434,7 +441,7 @@ class Detector(threading.Thread):
             if nk != key or self._reset.is_set():
                 self._reset.clear()
                 key, self.count, suspect = nk, 0, {}
-                V, self.board = {}, []
+                V, self.board, self.unsure = {}, [], False
             for s, (c, _) in cams.items():                               # újranyitott kamera: a korábbi üres tábla képe érvényes marad
                 if s in V and V[s].cam is not c:
                     V[s].cam, V[s].fid = c, -1
@@ -453,11 +460,19 @@ class Detector(threading.Thread):
             live = {s: v for s, v in V.items() if v.half is not None and now - v.seen < 0.7}
             if not live:
                 continue
+            for s, v in live.items():                                    # akadozás után: ha közben nem történt semmi, a régi kép még jó
+                if v.gap:
+                    v.gap = False
+                    if v.ref and v.seq != self.seq:
+                        v.ref = None
             for s, v in list(live.items()):                              # új vagy visszatért kamera: előbb viszonyítási kép kell
                 if v.ref is None:
                     if v.still(st["settle"], now):
-                        v.ref = (v.full, v.half)
-                        v.empty = v.empty or v.ref
+                        v.ref, v.seq = (v.full, v.half), self.seq
+                        if v.empty is None:
+                            v.empty = v.ref
+                        elif v.changed(v.empty[1], base) > st["min_change"]:
+                            self.unsure = True
                         self.note("kamera bekapcsolódott", cam=s + 1)
                     del live[s]
             if not live:
@@ -487,16 +502,17 @@ class Detector(threading.Thread):
             mn, need = st["min_change"], min(2, len(live))
 
             def take():
+                self.seq += 1
                 for v in live.values():
-                    v.ref = (v.full, v.half)
+                    v.ref, v.seq = (v.full, v.half), self.seq
 
-            if self.count:
+            if self.count or self.unsure:
                 vs_empty = np.array([v.changed(v.empty[1], base) for v in live.values()])
                 if (vs_empty < mn).all():                                # kiszedték a nyilakat
                     take()
                     for v in live.values():
                         v.empty = v.ref
-                    self.count, self.board = 0, []
+                    self.count, self.board, self.unsure = 0, [], False
                     self._set("ready")
                     self.note("kiszedve")
                     self.on_event("cleared", None)
@@ -508,9 +524,9 @@ class Detector(threading.Thread):
                     for v in live.values():
                         g = cv2.addWeighted(v.ref[1], .95, v.half, .05, 0)
                         v.ref = (v.ref[0], g)
-                        if not self.count:
+                        if not self.count and not self.unsure:
                             v.empty = v.ref
-                    if not self.count and self.state == "ready" and now - last_check > 4:
+                    if not self.count and not self.unsure and self.state == "ready" and now - last_check > 4:
                         last_check = now                                 # üres tábla: a helyén van-e még minden kamera?
                         for s, v in live.items():
                             self._watch(s, drift(v.full, v.cal), suspect)
@@ -538,9 +554,9 @@ class Detector(threading.Thread):
                 continue
             bumped = False
             for s, v in live.items():                                    # meglökött kamera: az egész képen változás
-                if vs[s] > 2 * mn and self._spread(v, base) >= 9:
+                if vs[s] > 2 * mn and self._spread(v, base) >= 10:
                     mm = drift(v.full, v.cal)
-                    if mm is not None and mm > self.MOVED:
+                    if mm is not None and self.MOVED < mm < 99:           # 99: nem mérhető, ilyenkor nyílként próbáljuk
                         bumped = True
                         self.on_event("moved", dict(cam=s, mm=round(mm, 1)))
             if bumped:
@@ -566,6 +582,7 @@ class Detector(threading.Thread):
                     self.note("nem mérhető", V, axes=seen, change=self.debug["change"])
                     self.on_event("dart", dict(n=0, m=0, x=None, y=None, low=True, cams=sum(map(bool, axes))))
                 else:
+                    self.unsure = True
                     self.note("kihagyva", V, axes=seen, change=self.debug["change"])
                 take(); self._set("ready")
                 continue

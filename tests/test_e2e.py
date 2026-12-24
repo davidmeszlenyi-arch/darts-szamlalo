@@ -28,7 +28,7 @@ async def main():
                 return False
             async def dbg():
                 async with cs.get("http://127.0.0.1:8099/api/hibajelentes") as r:
-                    import zipfile,io; return json.loads(zipfile.ZipFile(io.BytesIO(await r.read())).read("naplo.json"))[-130::6]
+                    import zipfile,io; return json.loads(zipfile.ZipFile(io.BytesIO(await r.read())).read("naplo.json"))
             br=await pw.chromium.launch(); errs=[]
             async def page(u,w,h):
                 p=await br.new_page(viewport=dict(width=w,height=h)); p.on("pageerror",lambda e:errs.append(str(e))); p.on("console",lambda m:errs.append(m.text) if m.type=="error" else None)
@@ -48,10 +48,10 @@ async def main():
                     if v==3: r,a=60+k*25,90*k+20
                     x,y=B.polar(float(r),float(a)); want=B.label(*B.score_at(x,y)); await send("demo_throw",x=float(x),y=float(y))
                     got=await until(lambda: len(st["game"]["visit"])==k+1,8); tot+=1
-                    g=st["game"]["visit"][-1]["label"] if got else None; ok+=g==want; print(v,k,want,g)
+                    g=st["game"]["visit"][-1]["label"] if got else None; (None if got else open("/tmp/naplo.json","w").write(json.dumps(await dbg()))); assert got,(v,k,"nem jott dobas"); ok+=g==want; print(v,k,want,g)
                     await asyncio.sleep(.3)
                 if v==3: await tv.screenshot(path=SHOT+"/tv.png"); await ip.screenshot(path=SHOT+"/ipad.png"); break
-                await send("demo_takeout"); assert await until(lambda: st["game"]["current"]!=cur,10),json.dumps(await dbg())
+                await send("demo_takeout"); assert await until(lambda: st["game"]["current"]!=cur,10),open("/tmp/naplo.json","w").write(json.dumps(await dbg()))
                 await asyncio.sleep(.6); assert not st["game"]["visit"], st["game"]["visit"]
             print(f"elo felismeres {ok}/{tot}")
             async with cs.get("http://127.0.0.1:8099/api/hibajelentes") as r:
