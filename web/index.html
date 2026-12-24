@@ -1,0 +1,8 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Darts eredményjelző</title><link rel="icon" href="/ikon.png"><link rel="apple-touch-icon" href="/ikon.png"><link rel="stylesheet" href="kozos.css">
+
+<div id="kij"><header><b id="fmt"></b><span id="st"></span><button onclick="leallit()">Leállítás</button><button id="fs">Teljes képernyő</button><a href="/ipad">iPad</a><a href="/kamerak">Beállítás</a></header>
+<main id="m"></main><footer id="f"></footer></div>
+<script src="kozos.js"></script><script>
+$("#fs").onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+csatlakozas(s=>kijelzo(s,true));
+</script></html>

@@ -1,0 +1,51 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Új játék</title><link rel="icon" href="/ikon.png"><link rel="apple-touch-icon" href="/ikon.png"><link rel="stylesheet" href="kozos.css">
+<style>
+.két{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px}
+#mód{display:grid;grid-template-columns:repeat(auto-fill,minmax(225px,1fr));gap:8px}#mód button{text-align:left;padding:12px 14px;line-height:1.3;display:block}#mód b{display:block;font-size:19px}#mód span{font-size:14px;opacity:.8}
+#mód button[aria-pressed=true]{background:var(--szizál);color:var(--fekete)}
+.opc{display:grid;gap:12px;margin:18px 0}.opc>div{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.fok{display:flex;align-items:center;gap:6px}.fok b{font:700 26px var(--szám);min-width:1.6em;text-align:center}.fok button{width:46px;padding:0;font-size:22px}
+.j2{display:flex;flex-wrap:wrap;gap:8px}.j2 button{display:flex;gap:8px;align-items:center;padding:6px 14px 6px 8px;min-height:50px}.j2 button:disabled{opacity:.3}
+.old{background:var(--posztó2);border:2px solid transparent;border-radius:8px;padding:12px;margin-bottom:10px;min-height:76px}.old.akt{border-color:var(--sárga)}.old h3{font-size:15px;font-weight:600;margin-bottom:8px;cursor:pointer}
+.old .j2 button{background:var(--szizál);color:var(--fekete)}
+#újnév{display:flex;gap:8px;margin:12px 0 18px}#újnév input{flex:1;min-width:0}
+#indít{width:100%;font-size:21px;padding:16px;margin-top:8px}
+@media(max-width:820px){.két{grid-template-columns:1fr}}
+</style><div class="lap"><h1>Új játék</h1><div class="két"><section><div id="mód"></div><div class="opc" id="opc"></div></section>
+<section><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;align-items:center"><h2 style="margin:0">Kik játszanak?</h2><div class="kapcs" id="cs"><button data-v="0">Egyéni</button><button data-v="1">Csapat</button></div></div>
+<div id="old"></div><div class="j2" id="nev"></div><form id="újnév"><input maxlength="20" placeholder="Új játékos neve" aria-label="Új játékos neve"><button>Hozzáadás</button></form>
+<button class="fő" id="indít">Játék indítása</button></section></div></div>
+<script src="kozos.js"></script><script>
+menu("/uj");
+const MOD={x01:["X01","501 vagy 301 pontról nullára"],cricket:["Cricket","15-től 20-ig és bull, mindegyik háromszor"],killer:["Killer","Vedd el a többiek életét a számukkal"],shanghai:["Shanghai","Minden körben más szám ér pontot"],clock:["Körbe a táblán","1-től 20-ig sorban, a végén bull"],bob27:["Bob’s 27","Duplagyakorlás: ha nem jön be, levon"],highscore:["Legtöbb pont","Adott számú körben gyűjts minél többet"]};
+let c=null,csapat=0,old=[[]],akt=0,extra=[];
+const kap=(k,l)=>`<div class="kapcs">${l.map(([v,t])=>`<button data-k="${k}" data-v="${v}" aria-pressed="${String(c[k])===String(v)}">${t}</button>`).join("")}</div>`;
+const fok=(k,t)=>`<div><span>${t}</span><div class="fok"><button data-k="${k}" data-d="-1" aria-label="kevesebb">−</button><b>${c[k]}</b><button data-k="${k}" data-d="1" aria-label="több">+</button></div></div>`;
+const LIM={legs:[1,21],sets:[1,21],rounds:[1,20],lives:[1,9]};
+function rajz(){if(!c){const g=allapot.game.config;c={...g};delete c.tid;delete c.mid;delete c.numbers;csapat=g.members.some(m=>m.length>1)?1:0;old=g.members.map(m=>[...m]).slice(0,8);if(!csapat)old=[old.flat()];else if(old.length<2)old.push([]);
+  if(old.flat().every(n=>/^Játékos \d$/.test(n)&&!allapot.profiles[n]))old=[[]]}
+ $("#mód").innerHTML=Object.entries(MOD).map(([k,[t,l]])=>`<button data-m="${k}" aria-pressed="${c.mode===k}"><b>${t}</b><span>${l}</span></button>`).join("");
+ let o="";const m=c.mode;
+ if(m==="x01")o+=`<div><span>Kezdőpont</span>${kap("start",[[101,101],[301,301],[501,501],[701,701]])}</div><div><span>Kiszálló</span>${kap("out",[["double","Dupla"],["master","Dupla/tripla"],["single","Bármi"]])}</div><div><span>Beszálló</span>${kap("inn",[["single","Bármi"],["double","Dupla"]])}</div>`;
+ if(m==="killer")o+=fok("lives","Életek")+`<div><span>Mi számít találatnak?</span>${kap("zone",[["double","Csak dupla"],["any","Bármelyik mező"]])}</div>`;
+ if(m==="shanghai"||m==="highscore")o+=fok("rounds","Körök száma");
+ o+=fok("legs",c.sets>1?"Nyert leg egy szetthez":"Nyert leg a győzelemhez")+fok("sets","Nyert szett a győzelemhez")+`<div><span>Ki kezd?</span>${kap("bulloff",[[false,"Az első a listán"],[true,"Bullra dobással"]])}</div>`;
+ $("#opc").innerHTML=o;$$("#cs button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.v===csapat));
+ const nev=n=>`${toll(n,null,34)}${esc(n)}`,bent=new Set(old.flat());
+ $("#old").innerHTML=old.map((s,i)=>`<div class="old ${csapat&&i===akt?"akt":""}" data-o="${i}"><h3>${csapat?`${i+1}. csapat${i===akt?", ide kerül, akire koppintasz":""}`:bent.size?"Dobási sorrend (koppintásra kikerül)":"Koppints a játékosokra, vagy írj be új nevet"}</h3><div class="j2">${s.map(n=>`<button data-ki="${esc(n)}">${nev(n)}</button>`).join("")}</div></div>`).join("")+(csapat?`<div class="j2" style="margin-bottom:12px"><button id="tcs" ${old.length>=8?"disabled":""} style="padding-left:14px">Még egy csapat</button>${old.length>2?'<button id="kcs" style="padding-left:14px">Utolsó csapat törlése</button>':""}</div>`:"");
+ $("#nev").innerHTML=[...new Set([...Object.keys(allapot.profiles),...extra])].filter(n=>!bent.has(n)).map(n=>`<button data-be="${esc(n)}">${nev(n)}</button>`).join("")}
+function be(n){if(old.flat().includes(n))return;const s=old[csapat?akt:0];if(s.length>=(csapat?4:8))return uzenet(csapat?"Egy csapatban legfeljebb négyen lehetnek.":"Legfeljebb nyolc játékos lehet.",true);s.push(n);if(csapat){const k=old.reduce((a,x,i)=>x.length<old[a].length?i:a,0);akt=k}rajz()}
+document.addEventListener("click",e=>{const b=e.target.closest("button"),o=e.target.closest("[data-o]");
+ if(b&&b.dataset.m){c.mode=b.dataset.m;if(!["x01","cricket"].includes(c.mode))c.legs=c.sets=1;c.rounds=c.mode==="highscore"?10:7;rajz()}
+ else if(b&&b.dataset.d){const k=b.dataset.k;c[k]=Math.max(LIM[k][0],Math.min(LIM[k][1],c[k]+ +b.dataset.d));rajz()}
+ else if(b&&b.dataset.k){let v=b.dataset.v;c[b.dataset.k]=v==="true"?true:v==="false"?false:isNaN(+v)?v:+v;rajz()}
+ else if(b&&b.closest("#cs")){const v=+b.dataset.v;if(v!==csapat){csapat=v;const f=old.flat();old=v?[f.filter((_,i)=>i%2===0).slice(0,4),f.filter((_,i)=>i%2).slice(0,4)]:[f.slice(0,8)];akt=0;rajz()}}
+ else if(b&&b.dataset.be!=null)be(b.dataset.be);else if(b&&b.dataset.ki!=null){old=old.map(s=>s.filter(n=>n!==b.dataset.ki));rajz()}
+ else if(b&&b.id==="tcs"){old.push([]);akt=old.length-1;rajz()}else if(b&&b.id==="kcs"){old.pop();akt=0;rajz()}
+ else if(o&&csapat){akt=+o.dataset.o;rajz()}});
+$("#újnév").onsubmit=e=>{e.preventDefault();const i=$("#újnév input"),n=i.value.trim();if(!n)return;i.value="";if(!extra.includes(n))extra.push(n);be(n)};
+let indul=false;$("#indít").onclick=()=>{const s=old.filter(x=>x.length);if(!s.length)return uzenet("Válassz legalább egy játékost.",true);if(csapat&&s.length<2)return uzenet("Csapatjátékhoz legalább két csapat kell.",true);
+ const n=csapat?s.length:s[0].length;if(c.mode==="killer"&&n<2)return uzenet("A Killerhez legalább két játékos kell.",true);
+ indul=allapot.game.id;kuld("new",{config:{...c,players:null,members:csapat?s:s[0].map(x=>[x])}})};
+csatlakozas(s=>{if(indul&&s.game.id!==indul)return location.href="/ipad";if(!c)rajz()});
+</script></html>

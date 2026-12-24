@@ -1,0 +1,58 @@
+DARTS SZÁMLÁLÓ
+
+INDÍTÁS
+1. Csomagold ki a teljes zip-et egy mappába (ne a zip-ből indítsd).
+2. Kattints duplán az INDITAS.bat fájlra. Első alkalommal letölti, ami kell; ehhez internet szükséges.
+3. Ha a Windows tűzfal kérdez, engedélyezd a privát hálózatot, különben az iPad nem éri el.
+4. Az asztalon megjelenik a "Darts szamlalo" ikon. Legközelebb elég arra kattintani.
+A DEMO_kamera_nelkul.bat virtuális kamerákkal indul, ezzel kamerák nélkül is kipróbálható.
+
+INDÍTÁS IPADRŐL
+A program a Windowsba belépés után magától elindul készenlétben, kikapcsolt kamerákkal. Az iPaden nyisd meg a darts ikont, és nyomd meg: Darts indítása.
+- A gépnek bekapcsolva és bejelentkezve kell lennie. Állítsd be, hogy ne aludjon el: Gépház > Rendszer > Energiagazdálkodás > Alvó állapot: Soha.
+- Ha 30 percig egyetlen képernyő sincs nyitva, a kamerák maguktól kikapcsolnak.
+- Az automatikus indítás itt kapcsolható ki: Gépház > Alkalmazások > Indítás > Darts szamlalo.
+- Ha valami nem működik, a hiba az adatok mappában, a naplo.txt fájlban látszik.
+
+FRISSÍTÉS
+Kamerák oldal alján: Program frissítése (iPadről is megy). Vagy az asztalon a "Darts frissites" ikon. Internet kell hozzá.
+A beállítások, játékosok és meccsek megmaradnak.
+
+KAMERÁK
+- Három kamera a tábla körül, egymástól kb. 120 fokra, ferdén a táblára nézve. Az egész tábla, a számokkal együtt, férjen a képbe.
+- Egyenletes fény kell, legjobb a tábla körüli LED-gyűrű. A kamera ne mozduljon el kalibrálás után.
+- Ha nem megy egyszerre mindhárom kamera, dugd őket külön USB-csatlakozóba, ne közös elosztóba.
+
+BEÁLLÍTÁS (Kamerák oldal)
+1. Kamerák keresése, majd minden képnél válaszd ki, hányas kamera legyen.
+2. Nagy élőkép: tekerd a lencsét, amíg az Élesség érték a legnagyobb. Automata fókusznál kapcsold azt ki, és a Fókusz csúszkát használd.
+3. Kapcsold ki az automata expozíciót, és állíts be jó fényerőt.
+4. Üres táblánál: Kalibrálás. A zöld rács essen a drótokra, a sárga 20-as a 20-asra.
+5. Ha a rács jó, de a számok elcsúsztak: balra / jobbra gomb. Ha a rács rossz: Kézi kalibrálás, négy pont.
+6. A "Felismerés próbája" résznél dobj néhányat, és ha kell, állíts az érzékenységen.
+
+HA NEM ÉRZÉKELI JÓL A NYILAKAT
+Kamerák > Felismerés próbája és finomhangolása. Dobj 5-6 nyilat, majd nyomd meg: Hibajelentés letöltése. A darts-hibajelentes.zip fájlból látszik, mi a gond.
+
+JÁTÉK
+- Az iPad címe a Kamerák oldal tetején látszik. Az iPad ugyanazon a wifin legyen.
+- Névvel is elérhető (http://GEPNEVE.local:8080/ipad): ez akkor is jó, ha a gép IP-címe megváltozik.
+- Három nyíl után szedd ki őket: ha a tábla üres, automatikusan a következő játékos jön.
+- A sárga kérdőjel bizonytalan találatot jelez. Javítás és kézi beírás: a kijelzőn koppints a három nyíl egyikére, és a felugró ablakban add meg az értéket.
+- A Menü gombbal éred el az Új játék, Játékosok, Bajnokság és Kamerák oldalt.
+- Hogy az iPad ne aludjon el: Beállítások > Kijelző és fényerő > Automatikus zárolás > Soha.
+- A címet a wifin bárki megnyithatja, jelszó nincs. Nyilvános wifin ne használd.
+
+HA ELMOZDUL EGY KAMERA
+Sárga sáv jelenik meg minden képernyőn. Szedd ki a nyilakat, és nyomd meg a Kalibrálás gombot.
+
+JÁTÉKOK
+X01 (101-701), Cricket, Killer, Shanghai, Körbe a táblán, Bob's 27, Legtöbb pont. Egyénileg vagy csapatban.
+Killer: mindenkinek van egy száma. A saját duplád eltalálásával leszel gyilkos, utána a többiek duplájával veszed el az életüket.
+Bullra dobás: mindenki egy nyilat dob, a középhez legközelebbi kezd. Utána szedjétek ki a nyilakat.
+
+BAJNOKSÁG
+Egyenes kiesés, körmérkőzés vagy csoportkör kieséssel, legfeljebb 32 résztvevővel, párosban is. Az eredmény magától bekerül.
+
+Az adatok mappában vannak a beállítások, a játékosok és a meccsek.
+Az EXE_keszites.bat egyetlen .exe fájlt készít a programból.

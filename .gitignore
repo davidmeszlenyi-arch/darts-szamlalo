@@ -1,0 +1,6 @@
+adatok/
+kornyezet/
+__pycache__/
+build/
+dist/
+*.spec

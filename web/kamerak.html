@@ -1,0 +1,108 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kamerák beállítása</title><link rel="icon" href="/ikon.png"><link rel="apple-touch-icon" href="/ikon.png"><link rel="stylesheet" href="kozos.css">
+<style>
+body{padding:0 18px 18px;max-width:1700px;margin:auto}h1{font-size:26px}h2{font-size:20px;margin-bottom:8px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px}header h1{flex:1}
+#k{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.cam{background:var(--posztó2);border-radius:8px;overflow:hidden}.cam>div{padding:12px}
+.kép{background:#000;aspect-ratio:16/9;width:100%;display:grid;place-items:center;text-align:center;padding:0!important;position:relative}.kép img{width:100%;height:100%;object-fit:contain;display:block}
+.állj{position:absolute;left:8px;bottom:8px;right:8px;background:var(--sárga);color:#191716;font-style:normal;padding:6px 10px;border-radius:5px;display:none;font-size:15px}
+.fej{display:flex;justify-content:space-between;gap:8px;align-items:center}
+.gomb{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.gomb button{padding:8px 12px}
+.éles{margin-top:8px}.mér{height:16px;background:var(--fekete);border-radius:3px;position:relative;overflow:hidden}.mér i{position:absolute;inset:0 auto 0 0;background:var(--szizál);transition:width .25s}.mér u{position:absolute;top:0;bottom:0;width:3px;background:var(--sárga)}
+.jó{color:#7be3a6}.nem{color:var(--sárga)}
+details{margin-top:18px;background:var(--posztó2);border-radius:8px;padding:12px 16px}summary{cursor:pointer;font-size:18px;min-height:32px}
+.két{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;margin-top:10px}.két p{margin:4px 0 14px;color:#cfd8cd;font-size:15px;max-width:70ch}
+#talált{display:flex;gap:12px;flex-wrap:wrap}#talált figure{width:220px}#talált img{width:100%;display:block;border-radius:4px}#talált .gomb{margin-top:6px}#talált button{padding:6px 10px}
+#nagy{position:fixed;inset:0;background:#07130f;display:none;grid-template-rows:auto 1fr;z-index:20}#nagy.be{display:grid}
+#esz{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px}#esz span{flex:1;min-width:220px}
+#szín{position:relative;overflow:auto;display:grid;place-items:center;min-height:0}#szín img{max-width:100%;max-height:100%}#szín.x2 img{max-width:none;max-height:none;width:200%}
+canvas{touch-action:none;max-width:100%;max-height:100%}
+@media(max-width:1000px){#k,.két{grid-template-columns:1fr}}
+.csú{display:block;margin-top:8px}.csú[hidden]{display:none}
+</style>
+<header style="margin-top:14px"><h1>Kamerák beállítása</h1><button id="keres">Kamerák keresése</button><button class="fő" id="mind">Kalibrálás</button><span id="demó" style="display:none"><button id="dob">Próbadobás</button> <button id="ki">Nyilak kiszedése</button> <button id="lök">2. kamera meglökése</button></span></header>
+<p id="info" style="margin-bottom:14px"></p><div id="talált"></div><div id="k"></div>
+<details id="felism"><summary>Felismerés próbája és finomhangolása</summary><div class="két"><div>
+<p id="fáll"></p>
+<label>Érzékenységi küszöb: <b id="v_threshold"></b><input type="range" data-s="threshold" min="10" max="80"></label><p>Ha nem veszi észre a dobást, csökkentsd. Ha dobás nélkül is számol, növeld.</p>
+<label>Várakozás a nyíl megállása után: <b id="v_settle"></b> mp<input type="range" data-s="settle" min="0.1" max="1.5" step="0.01"></label><p>Ha a még rezgő nyilat rosszul méri, növeld.</p>
+<label>Kéz felismerésének határa: <b id="v_hand"></b><input type="range" data-s="hand" min="0.05" max="0.6" step="0.01"></label><p>Ha a kiszedést dobásnak nézi, csökkentsd.</p>
+<div class="gomb" style="margin-bottom:12px"><button class="fő" onclick="location.href='/api/hibajelentes'">Hibajelentés letöltése</button><span>Dobj néhányat, aztán ezt nyomd meg. Az utolsó dobások kameraképeit és a mérési adatokat menti.</span></div><button id="üres">A tábla most üres, kezdje innen a figyelést</button></div><div id="tábla"></div></div></details>
+<div class="gomb" style="margin-top:18px"><button class="fő" onclick="kuld('update')">Program frissítése</button><span id="ver" style="align-self:center"></span><button id="alv">Kamerák kikapcsolása (készenlét)</button><button id="vége">Program teljes leállítása</button></div>
+<div id="nagy"><div id="esz"></div><div id="szín"></div></div>
+<script src="kozos.js"></script><script>
+menu("/kamerak");
+const csucs=[0,0,0];let kulcs="",nagy=null;
+const F=i=>`<div class="éles">Élesség: <b data-é="${i}">–</b><div class="mér"><i data-m="${i}"></i><u data-c="${i}"></u></div></div>`;
+function rajz(s){const cs=s.cameras;$("#ver").textContent=`Jelenlegi változat: ${s.version}`;
+ $("#demó").style.display=s.demo?"":"none";$("#keres").style.display=s.demo?"none":"";$("#keres").disabled=$("#mind").disabled=!!s.busy;
+ $("#info").textContent=s.busy||(s.demo?"Demó mód: három virtuális kamera, valódi kamera nélkül.":cs.some(c=>c.on)?`iPaden és más gépen ezt a címet nyisd meg: ${s.url}/ipad${s.url2?` (vagy ${s.url2}/ipad, ez az IP-cím változása után is jó)`:""}`:"Kezdd a Kamerák keresése gombbal, majd mondd meg, melyik kép melyik kamera.");
+ const uj=JSON.stringify([cs.map(c=>[c.index,c.on,c.error,c.calibrated,c.moved,c.drops,c.height,c.autofocus,c.auto_exposure]),s.found,s.demo]);
+ if(uj!==kulcs){kulcs=uj;
+  $("#talált").innerHTML=s.found&&!s.demo?(s.found.length?s.found.map(i=>`<figure><img src="/talalt/${i}?${Date.now()}" alt="${i}. eszköz képe"><div class="gomb">${[0,1,2].map(j=>`<button data-v="${j},${i}" ${cs[j].index===i?'class="fő"':""}>${j+1}. kamera</button>`).join("")}</div></figure>`).join(""):"<p>Nem találtam kamerát. Ellenőrizd az USB-csatlakozást, és zárj be minden más kameraprogramot.</p>"):"";
+  $("#talált").style.marginBottom=s.found?"16px":"";
+  $("#k").innerHTML=cs.map((c,i)=>`<section class="cam"><div class="kép">${c.on&&!c.error?`<img data-elo="${i}" alt="${i+1}. kamera élőképe"><em class="állj"></em>`:`<span>${c.on?esc(c.error):"Nincs kiválasztva"}</span>`}</div><div>
+  <div class="fej"><h2>${i+1}. kamera <small data-f="${i}" style="font-weight:400;font-size:14px;color:#cfd8cd"></small></h2><span class="${c.calibrated&&!c.moved?"jó":"nem"}">${c.moved?`Elmozdult (${c.moved>=99?"sokat":tizedes(c.moved)+" mm"})`:c.calibrated?"Kalibrálva":"Nincs kalibrálva"}</span></div>${c.on?F(i)+(c.drops?`<p class="nem" style="margin-top:8px">Ez a kamera eddig ${c.drops} alkalommal megszakadt. Dugd másik USB-csatlakozóba, közvetlenül a gépbe.</p>`:"")+`
+  <div class="gomb"><button data-a="calibrate" data-i="${i}">Automatikus kalibrálás</button><button data-a="kézi" data-i="${i}">Kézi kalibrálás</button><button data-a="élő" data-i="${i}">Nagy élőkép</button></div>
+  ${c.calibrated?`<div class="gomb" style="align-items:center"><span>Ha a 20-as rossz helyen van:</span><button data-a="rotate" data-i="${i}" data-by="-1" aria-label="Forgatás balra egy szektorral">⟲ balra</button><button data-a="rotate" data-i="${i}" data-by="1" aria-label="Forgatás jobbra egy szektorral">⟳ jobbra</button></div>`:""}
+  ${s.demo?"":`<details style="padding:8px 0 0;margin-top:8px"><summary style="font-size:16px">Fókusz, expozíció, felbontás</summary>
+  <label><input type="checkbox" data-k="autofocus" data-i="${i}" ${c.autofocus?"checked":""}> Automata fókusz</label><label class="csú" ${c.autofocus?"hidden":""}>Fókusz<input type="range" min="0" max="255" step="5" value="${c.focus}" data-k="focus" data-i="${i}"></label><br>
+  <label><input type="checkbox" data-k="auto_exposure" data-i="${i}" ${c.auto_exposure?"checked":""}> Automata expozíció</label><label class="csú" ${c.auto_exposure?"hidden":""}>Expozíció<input type="range" min="-13" max="0" value="${c.exposure}" data-k="exposure" data-i="${i}"></label>
+  <div class="gomb"><select data-k="height" data-i="${i}" aria-label="Felbontás"><option value="720" ${c.height===720?"selected":""}>1280×720</option><option value="1080" ${c.height===1080?"selected":""}>1920×1080</option></select><button data-a="dialog" data-i="${i}">Windows kameraablak</button></div></details>`}`:""}</div></section>`).join("");$$("#k [data-elo]").forEach(i=>elokep(i,+i.dataset.elo,{grid:1,w:800}))}
+ for(const[k,v]of Object.entries(s.settings)){const r=$(`[data-s=${k}]`);if(r&&document.activeElement!==r)r.value=v;const b=$("#v_"+k);if(b)b.textContent=String(+(+v).toFixed(2)).replace(".",",")}
+ const l=s.last;$("#tábla").innerHTML=tablaSvg(l?[l]:[])+(l?`<p style="text-align:center">Utolsó dobás: ${l.n===0?"mellé":l.n===25?(l.m===2?"Bull":"25"):["","","D","T"][l.m]+l.n}, ${l.cams} kamera látta${l.low?", bizonytalan":""}</p>`:"");
+ $("#fáll").dataset.st=ALLAPOT[s.detector]}
+// Élőkép: mindig a legfrissebb kockát kéri, és csak akkor a következőt, ha az előző megjött.
+async function elokep(img,cam,{grid=0,w=0,eles=0,kesz}={}){let utan=-1,url=null,jo=performance.now();
+ while(img.isConnected){
+  if(document.hidden||(nagy!=null&&!eles)){await new Promise(r=>setTimeout(r,250));jo=performance.now();continue}
+  const st=new AbortController,t=setTimeout(()=>st.abort(),5000);
+  try{const r=await fetch(`/elo/${cam}?utan=${utan}&grid=${grid}&w=${w}&eles=${eles}`,{signal:st.signal});
+   if(r.status===200){const b=await r.blob();utan=+r.headers.get("X-Kep");const u=URL.createObjectURL(b);img.src=u;try{await img.decode()}catch{}if(url)URL.revokeObjectURL(url);url=u;jo=performance.now();
+    const f=$(`[data-f="${cam}"]`);if(f)f.textContent=`${r.headers.get("X-Fps")} kép/mp`;if(kesz)kesz(r)}
+   else if(r.status!==204)throw 0
+  }catch{await new Promise(r=>setTimeout(r,400))}clearTimeout(t);
+  const a=img.parentElement?.querySelector(".állj");if(a){const all=performance.now()-jo>3000;a.style.display=all?"block":"none";if(all)a.textContent="A kamera nem küld új képet. Húzd ki és dugd vissza, lehetőleg másik USB-csatlakozóba."}
+  if(!eles)await new Promise(r=>setTimeout(r,60))}
+ if(url)URL.revokeObjectURL(url)}
+function elesseg(v,i){csucs[i]=Math.max(csucs[i]*.998,v);$$(`[data-é="${i}"]`).forEach(e=>e.textContent=Math.round(v)+(v>=.95*csucs[i]?" (eddigi legjobb)":`, legjobb: ${Math.round(csucs[i])}`));
+  const p=x=>Math.min(100,100*x/(1.15*csucs[i]||1))+"%";$$(`[data-m="${i}"]`).forEach(e=>e.style.width=p(v));$$(`[data-c="${i}"]`).forEach(e=>e.style.left=p(csucs[i]))}
+function fokusz(m){m.values.forEach((v,i)=>{if(v==null||nagy===i)return;elesseg(v,i)});
+ const d=m.debug;$("#fáll").textContent=($("#fáll").dataset.st||"")+(d.change?`. Mozgás: ${tizedes(d.motion*100,2)}% (nyugalom: ${tizedes((d.limit||0)*100,2)}% alatt), feldolgozás: ${tizedes(d.ms)} ms, változás kameránként: ${d.change.map(x=>tizedes(x*100,2)+"%").join(", ")}`:"")}
+$("#keres").onclick=()=>kuld("scan");$("#mind").onclick=()=>kuld("calibrate");$("#dob").onclick=()=>kuld("demo_throw");$("#ki").onclick=()=>kuld("demo_takeout");$("#alv").onclick=()=>kuld("standby");$("#vége").onclick=()=>{if(confirm("Teljesen leállítod a programot? Utána az iPadről nem indítható, csak a gépen az asztali ikonnal."))kuld("quit")};$("#lök").onclick=()=>kuld("demo_bump",{cam:1});$("#üres").onclick=()=>{kuld("reset_detector");uzenet("Az üres tábla képe rögzítve.")};
+document.addEventListener("click",e=>{let b=e.target.closest("[data-v]");if(b){const[j,i]=b.dataset.v.split(",").map(Number);return kuld("camera",{cam:j,values:{index:allapot.cameras[j].index===i?null:i}})}
+ b=e.target.closest("[data-a]");if(!b)return;const i=+b.dataset.i,a=b.dataset.a;
+ if(a==="kézi")kezi(i);else if(a==="élő")elo(i);else if(a==="rotate")kuld("rotate",{cam:i,by:+b.dataset.by});else kuld(a,{cam:i})});
+document.addEventListener("change",e=>{const t=e.target;if(t.dataset.s)kuld("settings",{values:{[t.dataset.s]:+t.value}});else if(t.dataset.k)kuld("camera",{cam:+t.dataset.i,values:{[t.dataset.k]:t.type==="checkbox"?t.checked:+t.value}})});
+function bezar(){$("#nagy").classList.remove("be");$("#szín").innerHTML="";$("#szín").className="";nagy=null}
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&nagy!=null)bezar()});
+function elo(i){nagy=i;csucs[i]=0;const c=allapot.cameras[i];$("#nagy").classList.add("be");
+ $("#esz").innerHTML=`<span>${i+1}. kamera. Tekerd a lencsét, amíg az érték a legnagyobb nem lesz.${F(i)}</span>${allapot.demo?"":`<label><input type="checkbox" data-k="autofocus" data-i="${i}" ${c.autofocus?"checked":""}> Automata fókusz</label><label>Fókusz <input type="range" min="0" max="255" step="5" value="${c.focus}" data-k="focus" data-i="${i}" style="width:180px"></label>`}<button id="cs0">Mérés újra</button><button id="z">Kétszeres nagyítás</button><button class="fő" id="be">Bezárás</button>`;
+ $("#szín").innerHTML='<img alt="Élőkép teljes felbontásban"><em class="állj"></em>';elokep($("#szín img"),i,{eles:1,kesz:r=>elesseg(+r.headers.get("X-Eles"),i)});
+ $("#z").onclick=()=>$("#szín").classList.toggle("x2");$("#cs0").onclick=()=>csucs[i]=0;$("#be").onclick=bezar}
+// A fókusz és az expozíció már húzás közben is állítódik.
+let huz=0;document.addEventListener("input",e=>{const t=e.target;if(t.type!=="range"||!t.dataset.k||Date.now()-huz<120)return;huz=Date.now();
+ if(t.dataset.k==="focus"&&allapot.cameras[+t.dataset.i].autofocus){kuld("camera",{cam:+t.dataset.i,values:{autofocus:false,focus:+t.value}});const x=$(`#esz [data-k="autofocus"]`);if(x)x.checked=false}else kuld("camera",{cam:+t.dataset.i,values:{[t.dataset.k]:+t.value}})});
+// --- kézi kalibrálás: négy húzható pont, nagyítóval és élő rácsrajzzal ---
+function homog(p){const s=allapot.cal_names&&[9,99,189,279].map(a=>pont(170,a)),A=[];for(let i=0;i<4;i++){const[x,y]=s[i],[u,v]=p[i];A.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])}
+ for(let c=0;c<8;c++){let m=c;for(let r=c+1;r<8;r++)if(Math.abs(A[r][c])>Math.abs(A[m][c]))m=r;[A[c],A[m]]=[A[m],A[c]];if(Math.abs(A[c][c])<1e-12)return null;for(let r=0;r<8;r++)if(r!==c){const f=A[r][c]/A[c][c];for(let k=c;k<9;k++)A[r][k]-=f*A[c][k]}}
+ return A.map((r,i)=>r[8]/r[i])}
+const vet=(h,[x,y])=>{const w=h[6]*x+h[7]*y+1;return[(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w]};
+function kezi(i){const img=new Image;img.onload=()=>{nagy=i;$("#nagy").classList.add("be");const W=img.width,H=img.height,nev=allapot.cal_names,szin=["#ffd23f","#ff7a6b","#6fe3ff","#b6ff7a"];
+ let P=(allapot.cameras[i].points||[]).map(p=>p.slice());if(P.length!==4)P=[[.55,.15],[.8,.55],[.45,.85],[.2,.45]].map(([x,y])=>[x*W,y*H]);let akt=0;
+ $("#esz").innerHTML=`<span id="kt"></span><label><input type="checkbox" id="fin" checked> Igazítás a drótokhoz</label><button id="mégse">Mégse</button><button class="fő" id="ment">Kalibráció mentése</button>`;
+ $("#szín").innerHTML='<canvas tabindex="0"></canvas>';const c=$("#szín canvas"),g=c.getContext("2d");c.width=W;c.height=H;
+ const R=W/1280;let fogott=false;
+ function r(){g.drawImage(img,0,0);const h=homog(P);if(h){g.strokeStyle="#6dff9acc";g.lineWidth=1.2*R;for(const q of[15.9,99,107,162,170]){g.beginPath();for(let a=0;a<=360;a+=4)g.lineTo(...vet(h,pont(q,a)));g.stroke()}
+   for(let a=9;a<360;a+=18){g.beginPath();g.moveTo(...vet(h,pont(15.9,a)));g.lineTo(...vet(h,pont(170,a)));g.stroke()}g.fillStyle="#6dff9a";g.font=`700 ${24*R}px sans-serif`;g.textAlign="center";SORREND.forEach((n,k)=>g.fillText(n,...vet(h,pont(186,k*18))))}
+  P.forEach(([x,y],k)=>{g.strokeStyle=szin[k];g.lineWidth=(k===akt?4:2.5)*R;g.beginPath();g.arc(x,y,16*R,0,7);g.moveTo(x-6*R,y);g.lineTo(x+6*R,y);g.moveTo(x,y-6*R);g.lineTo(x,y+6*R);g.stroke();g.fillStyle="#000b";g.fillRect(x+20*R,y-34*R,86*R,28*R);g.fillStyle=szin[k];g.font=`700 ${20*R}px sans-serif`;g.textAlign="left";g.fillText(nev[k],x+26*R,y-13*R)});
+  const[x,y]=P[akt],s=230*R,z=5,lx=x<W/2?W-s-10:10;g.save();g.beginPath();g.rect(lx,10,s,s);g.clip();g.drawImage(img,x-s/2/z,y-s/2/z,s/z,s/z,lx,10,s,s);g.strokeStyle=szin[akt];g.lineWidth=1.5*R;g.beginPath();g.moveTo(lx+s/2,10);g.lineTo(lx+s/2,10+s);g.moveTo(lx,10+s/2);g.lineTo(lx+s,10+s/2);g.stroke();g.restore();g.strokeStyle=szin[akt];g.lineWidth=3*R;g.strokeRect(lx,10,s,s);
+  $("#kt").textContent=`Húzd a négy pontot a dupla gyűrű külső drótjára, a két szám közötti határra. Most: ${nev[akt]}. A nyílbillentyűkkel pontosíthatsz.`}
+ const hol=e=>{const b=c.getBoundingClientRect();return[(e.clientX-b.left)*W/b.width,(e.clientY-b.top)*H/b.height]};let el=[0,0];
+ c.onpointerdown=e=>{const q=hol(e),d=P.map(p=>Math.hypot(p[0]-q[0],p[1]-q[1]));const k=d.indexOf(Math.min(...d));akt=k;fogott=d[k]<120*R;el=[P[k][0]-q[0],P[k][1]-q[1]];if(fogott)c.setPointerCapture(e.pointerId);r()};
+ c.onpointermove=e=>{if(!fogott)return;const q=hol(e);P[akt]=[Math.max(0,Math.min(W,q[0]+el[0])),Math.max(0,Math.min(H,q[1]+el[1]))];r()};c.onpointerup=c.onpointercancel=()=>fogott=false;
+ c.onkeydown=e=>{const v={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];if(v){e.preventDefault();P[akt]=[P[akt][0]+v[0]*.5,P[akt][1]+v[1]*.5];r()}};
+ $("#mégse").onclick=bezar;$("#ment").onclick=()=>{kuld("manual",{cam:i,points:P,refine:$("#fin").checked});bezar()};r();c.focus()};
+ img.onerror=()=>uzenet("Ettől a kamerától nem jön kép.",true);img.src=`/kep/${i}?${Date.now()}`}
+csatlakozas(rajz,"setup",m=>{if(m.type==="focus")fokusz(m)});
+</script></html>

@@ -1,0 +1,41 @@
+<!doctype html><html lang="hu"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><title>Darts</title><link rel="icon" href="/ikon.png"><link rel="apple-touch-icon" href="/ikon.png"><link rel="stylesheet" href="kozos.css">
+<style>
+body{user-select:none;-webkit-user-select:none}
+#o{display:none;grid-template-columns:minmax(0,1fr) 400px;gap:20px;padding:14px;min-height:100dvh}body.bev #o{display:grid}body.bev #kij{display:none}
+#bal{display:flex;flex-direction:column;gap:12px;min-width:0}
+#jat{display:grid;gap:8px;flex:1;grid-auto-rows:minmax(0,1fr);max-height:58dvh}
+.sor{display:flex;gap:14px;align-items:center;background:var(--fekete);border-radius:8px;padding:4px 20px;min-width:0;container-type:size;min-height:50px}
+.sor.akt{background:var(--szizál);color:var(--fekete)}.sor b{font:700 clamp(34px,78cqh,190px)/1 var(--szám);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.sor span{font-size:clamp(18px,24cqh,34px);font-weight:600;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kör{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.kör button{font-size:44px;height:96px;width:100%;padding:0}.kör button.kij{outline:5px solid var(--sárga);outline-offset:2px}
+#mit{font-size:18px;min-height:1.5em}
+#jobb{display:flex;flex-direction:column;gap:9px}
+.szor{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.szor button{height:46px;padding:0}.szor button[aria-pressed=true]{background:var(--sárga);color:var(--fekete);font-weight:700}
+#szám{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}#szám button{font:700 23px var(--szám);padding:0;height:52px}#szám .széles{grid-column:span 2;font-size:19px}
+.alsó{display:grid;grid-template-columns:1fr 1.4fr;gap:7px}.alsó button{height:52px;padding:0}
+#hely{flex:1;min-height:0;display:grid;place-items:center}#hely svg{width:100%;max-height:36dvh}
+@media(max-width:820px){#o{grid-template-columns:1fr}#jat{grid-auto-rows:80px;max-height:none;flex:none}#hely{display:none}}
+</style>
+<div id="kij"><header><b id="fmt"></b><span id="st"></span><button id="vissza2">Visszavonás</button><button id="köv2">Következő</button><button id="bev">Beírás</button><button id="állj">Leállítás</button><a href="/uj"><button tabindex="-1" class="fő">Menü</button></a></header><main id="m"></main><footer id="f"></footer></div>
+<div id="o"><div id="bal"><div id="jat"></div><div id="mit"></div><div class="kör" id="most"></div><label style="font-size:15px"><input type="checkbox" id="auto"> A kamerák számoljanak</label></div>
+<div id="jobb"><button class="fő" id="kész">Vissza a kijelzőre</button><div class="szor"></div><div id="szám"></div><div class="alsó"><button id="vissza">Visszavonás</button><button id="köv">Következő játékos</button></div><div id="hely"></div></div></div>
+<script src="kozos.js"></script><script>
+let szor=1,kij=null;
+$(".szor").innerHTML=[["Szimpla",1],["Dupla",2],["Tripla",3]].map(([t,m])=>`<button data-m="${m}">${t}</button>`).join("");
+$("#szám").innerHTML=Array.from({length:20},(_,i)=>`<button data-n="${i+1}">${i+1}</button>`).join("")+'<button data-n="25" data-f="1">25</button><button class="széles" data-n="25" data-f="2">Bull (50)</button><button class="széles" data-n="0" data-f="0">Mellé</button>';
+function szorzo(m){szor=m;$$(".szor button").forEach(b=>b.setAttribute("aria-pressed",+b.dataset.m===m))}szorzo(1);
+$(".szor").onclick=e=>{const b=e.target.closest("button");if(b)szorzo(+b.dataset.m===szor?1:+b.dataset.m)};
+$("#szám").onclick=e=>{const b=e.target.closest("button");if(!b)return;const n=+b.dataset.n,m=b.dataset.f!=null?+b.dataset.f:szor,g=allapot.game;
+ if(kij!=null)kuld("correct",{i:kij,n,m});else if(g.winner!=null)return uzenet("A meccs véget ért.");else if(g.bull?g.bull.done:g.visit.length>=3)return uzenet("Megvan mind a három nyíl. Ha valamelyik rossz, előbb koppints rá.");else kuld("dart",{n,m});const jav=kij!=null;kij=null;szorzo(1);if(jav)nezet(false)};
+for(const i of["#vissza","#vissza2"])$(i).onclick=()=>{kij=null;kuld("undo")};for(const i of["#köv","#köv2"])$(i).onclick=()=>{kij=null;kuld("next")};
+$("#auto").onchange=e=>kuld("auto",{on:e.target.checked});
+$("#most").onclick=e=>{const b=e.target.closest("[data-i]");if(b){const i=+b.dataset.i;kij=kij===i?null:i;rajz(allapot)}};
+function nezet(b){document.body.classList.toggle("bev",b);if(!b)kij=null;rajz(allapot)}
+$("#bev").onclick=()=>nezet(true);$("#állj").onclick=leallit;$("#kész").onclick=()=>nezet(false);
+function rajz(s){kijelzo(s,true);const g=s.game,B=g.bull,v=B?B.throws.slice(-3):g.visit;$("#auto").checked=s.auto;
+ $("#jat").innerHTML=g.players.map((p,i)=>`<div class="sor ${i===(g.winner??g.current)?"akt":""}"><span>${esc(p.name)}</span><b>${B?"":esc(p.show)}</b></div>`).join("");
+ $("#most").innerHTML=[0,1,2].map(i=>v[i]?`<button class="${nyilOsztaly(v[i])}${kij===v[i].i?" kij":""}" data-i="${v[i].i}">${nyilFelirat(v[i])}</button>`:'<button class="nyíl" disabled aria-label="még nincs dobás"></button>').join("");
+ $("#mit").textContent=kij!=null?"Koppints a helyes számra.":g.winner!=null?`${g.players[g.winner].name} nyert!`:B?(B.done?"Megvan a bullra dobás.":`${g.players[g.current].name} dob a bullra.`):g.legwon?"Megvan a leg!":g.bust?"Besokallt.":g.hint?`Kiszálló: ${g.hint.join("  ").replace("BULL","Bull")}`:"Rossz egy dobás? Koppints rá, aztán a helyes számra.";
+ $("#hely").innerHTML=tablaSvg(v);const nincs=g.stopped||g.winner!=null||(B&&!B.done),sz=B?"Kezdés":g.legwon?"Következő leg":"Következő játékos";$("#vissza").disabled=$("#vissza2").disabled=!g.can_undo||g.stopped;$("#állj").disabled=g.winner!=null||g.stopped;$("#köv").disabled=$("#köv2").disabled=nincs;$("#köv").textContent=sz;$("#köv2").textContent=B?"Kezdés":g.legwon?"Következő leg":"Következő"}
+csatlakozas(rajz);
+</script></html>

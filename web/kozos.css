@@ -1,0 +1,64 @@
+:root{--posztó:#0f3b2c;--posztó2:#0a2a20;--fekete:#191716;--szizál:#ecdfc0;--piros:#c8322b;--zöld:#1b8a56;--drót:#a9b5ad;--sárga:#f2b632;
+--szám:"Bahnschrift","DIN Condensed","Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif;--szöveg:"Segoe UI",-apple-system,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--posztó);color:var(--szizál);font:16px/1.45 var(--szöveg);-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{background:var(--fekete);border:0;border-radius:6px;padding:10px 16px;min-height:44px;cursor:pointer;touch-action:manipulation}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:default}
+button.fő{background:var(--szizál);color:var(--fekete);font-weight:600}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--sárga);outline-offset:2px}
+input,select{background:var(--posztó2);border:1px solid #5c7d6e;border-radius:5px;padding:8px 10px;min-height:44px}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--szizál);width:100%;min-height:32px}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--szizál);vertical-align:-4px}
+.nyíl{display:grid;place-items:center;border-radius:6px;font-family:var(--szám);font-weight:700;font-variant-numeric:tabular-nums;background:var(--posztó2);color:var(--drót);position:relative}
+.nyíl.k0{background:var(--fekete);color:var(--szizál)}.nyíl.k1{background:var(--szizál);color:var(--fekete)}
+.nyíl.r{background:var(--piros);color:#fff}.nyíl.g{background:var(--zöld);color:#fff}
+.nyíl.m{background:#3b4a43;color:#fff}.nyíl.ig{opacity:.4}
+.nyíl.low::after{content:"?";position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;background:var(--sárga);color:#191716;font:700 17px/26px var(--szöveg);text-align:center}
+#üzenet{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--szizál);color:var(--fekete);padding:14px 20px;border-radius:6px;max-width:min(90vw,620px);white-space:pre-line;z-index:99;display:none;box-shadow:0 6px 30px #0008}
+#üzenet.hiba{background:var(--piros);color:#fff}
+#mozg{position:fixed;inset:0 0 auto 0;background:var(--sárga);color:#191716;padding:10px 16px;z-index:97;display:none;gap:14px;align-items:center;justify-content:center;flex-wrap:wrap;font-weight:600}
+#mozg button{background:#191716;color:#fff}
+nav.fő{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:18px}nav.fő a{padding:10px 16px;border-radius:6px;text-decoration:none;min-height:44px}nav.fő a[aria-current]{background:var(--szizál);color:var(--fekete);font-weight:600}
+.toll{flex:none;display:block}.lap{max-width:1240px;margin:auto;padding:18px}.lap h1{font-size:30px;line-height:1.2;margin-bottom:14px}.lap h2{font-size:20px;margin-bottom:10px}
+.kapcs{display:inline-flex;background:var(--posztó2);border-radius:6px;padding:3px;gap:3px}.kapcs button{background:none;padding:8px 16px;min-height:40px}.kapcs button[aria-pressed=true]{background:var(--szizál);color:var(--fekete);font-weight:600}
+#kapcsolat{position:fixed;inset:0 0 auto 0;background:var(--piros);color:#fff;text-align:center;padding:8px;z-index:98;display:none}
+/* kijelző: a TV és az iPad közös nézete */
+#kij{display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh;padding:1.6vmin;gap:1.6vmin;overflow:hidden}
+#kij header{display:flex;gap:10px 22px;align-items:center;font-size:max(15px,2.2vmin)}#kij header b{flex:1;font-weight:500}#kij header a{font-size:max(14px,1.8vmin)}
+#kij header button{padding:8px 16px;font-size:16px}
+#st::before{content:"";display:inline-block;width:.75em;height:.75em;border-radius:50%;background:var(--drót);margin-right:.5em}#st.ready::before{background:#5fdc94}#st.hand::before{background:var(--sárga)}
+#kij main{display:grid;gap:1.6vmin;grid-auto-flow:column;grid-auto-columns:1fr;min-height:0}
+#kij main.sok{grid-auto-flow:row;grid-template-columns:repeat(var(--o),1fr);grid-auto-rows:1fr}
+.j{background:var(--fekete);border-radius:8px;padding:2.2cqmin;display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;padding:1.8vmin 2.4vmin;min-width:0;min-height:0;container-type:size;overflow:hidden}
+.j.akt{background:var(--szizál);color:var(--fekete)}.j.ki{opacity:.45}
+.név{display:flex;align-items:center;gap:.4em;font-size:clamp(18px,10cqmin,64px);font-weight:600;line-height:1.1;min-width:0}.név .toll{width:1.2em;height:1.2em;margin:0 -.1em}.név.csap{font-size:clamp(17px,7cqmin,44px)}.név.csap em{font-size:.72em}
+.név>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.név em{font-style:normal;font-size:.5em;background:var(--zöld);color:#fff;border-radius:4px;padding:.3em .7em;white-space:nowrap}
+.pont{font:700 min(74cqh,54cqw)/.9 var(--szám);font-variant-numeric:tabular-nums;letter-spacing:-.03em;align-self:center;text-align:center;white-space:nowrap}
+.j.van .pont{font-size:min(50cqh,52cqw)}.pont.hossz{font-size:min(34cqh,22cqw)!important}
+.ezt{display:flex;align-items:center;justify-content:center;gap:.35em;font:700 clamp(15px,min(13cqh,8.4cqw),84px)/1 var(--szám);margin-bottom:.25em;white-space:nowrap}.ezt small{font:600 .5em/1 var(--szöveg);margin-right:.3em}
+.ezt span{background:var(--fekete);color:#fff;border-radius:.12em;padding:.16em .32em}.ezt span.r{background:var(--piros)}.ezt span.g{background:var(--zöld)}
+.lab{display:flex;justify-content:space-between;gap:.2em 1em;font-size:clamp(14px,6.4cqmin,38px);flex-wrap:wrap;align-items:baseline}.lab b{font-family:var(--szám);font-size:1.2em}
+.jel{display:grid;grid-template-columns:repeat(7,1fr);gap:.4em;text-align:center;font:600 clamp(14px,6.5cqmin,36px)/1.2 var(--szám);margin-bottom:.4em}.jel i{display:block;font-style:normal;font-size:1.3em;height:1.2em}
+#kij footer{display:grid;grid-template-columns:repeat(3,1fr) 1.15fr;gap:1.6vmin;height:19vh}
+#kij footer .nyíl{font-size:min(11.5vh,8vw);width:100%;height:100%;padding:0;align-content:center;line-height:1}
+#kij footer .nyíl.szöveges{font-size:min(7vh,4.6vw)}
+#kij footer .nyíl small{display:block;font:500 max(13px,1.9vmin)/1.3 var(--szöveg);opacity:.75}
+#mellék{display:grid;place-content:center;text-align:center;font-size:max(15px,2vmin);line-height:1.25;border:2px solid #4b7362;border-radius:6px;padding:0 1vw;min-width:0}
+#mellék strong{font:700 min(11vh,8vw)/1 var(--szám)}#mellék.bust{background:var(--piros);border-color:var(--piros);color:#fff}#mellék.bust strong,#mellék.szó strong{font-size:min(5vh,2.9vw)}
+#kij footer.vége{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:var(--zöld);color:#fff;border-radius:8px;padding:1vh 2.4vw}#kij footer.vége strong{font-size:min(6vh,5vw);line-height:1.1}
+#kij footer.vége div{display:flex;gap:10px;flex-wrap:wrap}#kij footer.vége button,#kij footer.vége a{font-size:18px;padding:14px 20px;border-radius:6px;background:var(--fekete);color:#fff;text-decoration:none}#kij footer.vége .fő{background:var(--szizál);color:var(--fekete)}
+@media(max-width:640px){#kij{height:auto;min-height:100dvh;overflow:auto}#kij main,#kij main.sok{grid-auto-flow:row;grid-template-columns:1fr;grid-auto-rows:215px}#kij footer{height:auto}#kij footer:not(.vége){grid-template-columns:repeat(3,1fr)}#kij footer .nyíl{height:84px;font-size:40px}#mellék{grid-column:1/-1;padding:10px}#kij header{flex-wrap:wrap}#kij header b{flex-basis:100%}}
+body.sáv{padding-top:64px}body.sáv #kij{height:calc(100dvh - 64px)}body.sáv #o{min-height:calc(100dvh - 64px)}
+@media(max-width:900px){#kij header{flex-wrap:wrap}#kij header b{flex-basis:100%}}
+#abl{background:var(--posztó2);color:inherit;border:2px solid var(--szizál);border-radius:10px;padding:18px;width:min(600px,96vw);max-height:96dvh;overflow:auto;margin:auto}#abl::backdrop{background:#000b}
+.afej{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}.afej h2{font-size:22px;line-height:1.2}
+.anyil,.aszor{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.anyil:empty{display:none}.anyil button{height:62px;padding:0;font-size:32px}.anyil button.kij{outline:4px solid var(--sárga);outline-offset:1px}
+.aszor button{height:50px;font-size:18px}.aszor button[aria-pressed=true]{background:var(--sárga);color:var(--fekete);font-weight:700}
+.aszam{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.aszam button{height:58px;padding:0;font:700 26px var(--szám)}.aszam .sz2{grid-column:span 2;font-size:21px}
+@media(max-height:620px){.anyil button{height:44px;font-size:24px}.aszor button,.aszam button{height:44px;min-height:0}}
+#alszik{position:fixed;inset:0;background:var(--posztó);z-index:96;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px;text-align:center;padding:20px}#alszik button{font-size:clamp(26px,5vw,44px);padding:22px 48px}
+#kij footer.áll{background:#5a4a1c}
