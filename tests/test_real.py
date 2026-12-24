@@ -27,10 +27,10 @@ for v in range(N):
         x,y=np.random.uniform(-115,115,2); t=time.time(); w.throw(x,y); want.append((B.score_at(x,y),B.wire_distance(x,y))); time.sleep(.15 if quick and k==2 else 1.1)
         e=[q for q in ev if q[0]=="dart" and q[2]>t]; lat+= [e[0][2]-t] if e else []
     w.takeout(); time.sleep(1.1); [c.source.new() for c in cams]; time.sleep(2.4)
-    h=[(q[1]["n"],q[1]["m"]) for q in ev if q[0]=="dart"]; got+=len(h); n+=3; cl=[i for i,q in enumerate(ev) if q[0]=="cleared"]; adv+=len(cl)==1
+    h=[(q[1]["n"],q[1]["m"]) for q in ev if q[0]=="dart"]; got+=len(h); n+=3; cl=[i for i,q in enumerate(ev) if q[0]=="cleared"]; fell=sum(q[0]=="fell" for q in ev); fells=globals().get("fells",0)+fell; adv+=len(cl)==1
     ghost+=any(q[0]=="dart" for q in ev[cl[0]:]) if cl else 0
     for q,wd in want:
         if q in h: h.remove(q); ok+=1
         else: near+=wd<2
     if len(cl)!=1: print("  kor",v,"kiszedes esemeny:",len(cl),d.state,d.count,d.debug)
-print([ (x[1],x[2].get("cam"),x[2].get("mm")) for x in d.log if x[1]=="utánaigazítva"][:6]); print(f"{'sotet' if w.dark else 'szines'} nyil: {n} dobas, eszlelt {got}, jo mezo {ok} (a tobbibol dronal {near}); tovabblepes {adv}/{N}, kiszedes utani teves dobas {ghost}; valaszido {np.mean(lat):.2f} mp, max {max(lat):.2f}")
+print([ (x[1],x[2].get("cam"),x[2].get("mm")) for x in d.log if x[1]=="utánaigazítva"][:6]); print(f"{'sotet' if w.dark else 'szines'} nyil: {n} dobas, eszlelt {got}, jo mezo {ok} (a tobbibol dronal {near}); tovabblepes {adv}/{N}, kiszedes utani teves dobas {ghost}, teves kieses {fells}; valaszido {np.mean(lat):.2f} mp, max {max(lat):.2f}")

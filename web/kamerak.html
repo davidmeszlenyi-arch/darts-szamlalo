@@ -28,13 +28,13 @@ canvas{touch-action:none;max-width:100%;max-height:100%}
 <label>Várakozás a nyíl megállása után: <b id="v_settle"></b> mp<input type="range" data-s="settle" min="0.1" max="1.5" step="0.01"></label><p>Ha a még rezgő nyilat rosszul méri, növeld.</p>
 <label>Kéz felismerésének határa: <b id="v_hand"></b><input type="range" data-s="hand" min="0.05" max="0.6" step="0.01"></label><p>Ha a kiszedést dobásnak nézi, csökkentsd.</p>
 <div class="gomb" style="margin-bottom:12px"><button class="fő" onclick="location.href='/api/hibajelentes'">Hibajelentés letöltése</button><span>Dobj néhányat, aztán ezt nyomd meg. Az utolsó dobások kameraképeit és a mérési adatokat menti.</span></div><button id="üres">A tábla most üres, kezdje innen a figyelést</button></div><div id="tábla"></div></div></details>
-<div class="gomb" style="margin-top:18px"><button class="fő" onclick="kuld('update')">Program frissítése</button><span id="ver" style="align-self:center"></span><button id="alv">Kamerák kikapcsolása (készenlét)</button><button id="vége">Program teljes leállítása</button></div>
+<div class="gomb" style="margin-top:18px"><button class="fő" onclick="kuld('update')">Program frissítése</button><label style="align-self:center"><input type="checkbox" id="aupd"> Magától frissüljön, ha nincs futó meccs</label><span id="ver" style="align-self:center"></span><button id="alv">Kamerák kikapcsolása (készenlét)</button><button id="vége">Program teljes leállítása</button></div>
 <div id="nagy"><div id="esz"></div><div id="szín"></div></div>
 <script src="kozos.js"></script><script>
 menu("/kamerak");
 const csucs=[0,0,0];let kulcs="",nagy=null;
 const F=i=>`<div class="éles">Élesség: <b data-é="${i}">–</b><div class="mér"><i data-m="${i}"></i><u data-c="${i}"></u></div></div>`;
-function rajz(s){const cs=s.cameras;$("#ver").textContent=`Jelenlegi változat: ${s.version}`;
+function rajz(s){const cs=s.cameras;$("#aupd").checked=s.auto_update;$("#ver").textContent=`Jelenlegi változat: ${s.version}`;
  $("#demó").style.display=s.demo?"":"none";$("#keres").style.display=s.demo?"none":"";$("#keres").disabled=$("#mind").disabled=!!s.busy;
  $("#info").textContent=s.busy||(s.demo?"Demó mód: három virtuális kamera, valódi kamera nélkül.":cs.some(c=>c.on)?`iPaden és más gépen ezt a címet nyisd meg: ${s.url}/ipad${s.url2?` (vagy ${s.url2}/ipad, ez az IP-cím változása után is jó)`:""}`:"Kezdd a Kamerák keresése gombbal, majd mondd meg, melyik kép melyik kamera.");
  const uj=JSON.stringify([cs.map(c=>[c.index,c.on,c.error,c.calibrated,c.moved,c.drops,c.height,c.autofocus,c.auto_exposure]),s.found,s.demo]);
@@ -69,7 +69,7 @@ function elesseg(v,i){csucs[i]=Math.max(csucs[i]*.998,v);$$(`[data-é="${i}"]`).
   const p=x=>Math.min(100,100*x/(1.15*csucs[i]||1))+"%";$$(`[data-m="${i}"]`).forEach(e=>e.style.width=p(v));$$(`[data-c="${i}"]`).forEach(e=>e.style.left=p(csucs[i]))}
 function fokusz(m){m.values.forEach((v,i)=>{if(v==null||nagy===i)return;elesseg(v,i)});
  const d=m.debug;$("#fáll").textContent=($("#fáll").dataset.st||"")+(d.change?`. Mozgás: ${tizedes(d.motion*100,2)}% (nyugalom: ${tizedes((d.limit||0)*100,2)}% alatt), feldolgozás: ${tizedes(d.ms)} ms, változás kameránként: ${d.change.map(x=>tizedes(x*100,2)+"%").join(", ")}`:"")}
-$("#keres").onclick=()=>kuld("scan");$("#mind").onclick=()=>kuld("calibrate");$("#dob").onclick=()=>kuld("demo_throw");$("#ki").onclick=()=>kuld("demo_takeout");$("#alv").onclick=()=>kuld("standby");$("#vége").onclick=()=>{if(confirm("Teljesen leállítod a programot? Utána az iPadről nem indítható, csak a gépen az asztali ikonnal."))kuld("quit")};$("#lök").onclick=()=>kuld("demo_bump",{cam:1});$("#üres").onclick=()=>{kuld("reset_detector");uzenet("Az üres tábla képe rögzítve.")};
+$("#keres").onclick=()=>kuld("scan");$("#mind").onclick=()=>kuld("calibrate");$("#dob").onclick=()=>kuld("demo_throw");$("#ki").onclick=()=>kuld("demo_takeout");$("#aupd").onchange=e=>kuld("auto_update",{on:e.target.checked});$("#alv").onclick=()=>kuld("standby");$("#vége").onclick=()=>{if(confirm("Teljesen leállítod a programot? Utána az iPadről nem indítható, csak a gépen az asztali ikonnal."))kuld("quit")};$("#lök").onclick=()=>kuld("demo_bump",{cam:1});$("#üres").onclick=()=>{kuld("reset_detector");uzenet("Az üres tábla képe rögzítve.")};
 document.addEventListener("click",e=>{let b=e.target.closest("[data-v]");if(b){const[j,i]=b.dataset.v.split(",").map(Number);return kuld("camera",{cam:j,values:{index:allapot.cameras[j].index===i?null:i}})}
  b=e.target.closest("[data-a]");if(!b)return;const i=+b.dataset.i,a=b.dataset.a;
  if(a==="kézi")kezi(i);else if(a==="élő")elo(i);else if(a==="rotate")kuld("rotate",{cam:i,by:+b.dataset.by});else kuld(a,{cam:i})});

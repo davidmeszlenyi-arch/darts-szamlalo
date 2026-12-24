@@ -54,6 +54,11 @@ class SimWorld:
         with self.lock:
             self.darts.append((float(x), float(y), d / np.linalg.norm(d), np.random.uniform(0, 1.5), len(self.darts) % 3))
 
+    def fall(self, i):
+        """Egy nyíl kiesik a táblából."""
+        with self.lock:
+            self.darts.pop(i)
+
     def takeout(self):
         with self.lock:
             self.hand = True

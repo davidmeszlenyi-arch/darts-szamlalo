@@ -154,10 +154,17 @@ class Game:
         self.replay()
         return True
 
-    def next(self, only_if_darts=False):
+    def next(self, only_if_darts=False, fill=False):
+        """fill: a körből hiányzó nyilak mellé mentek (üres körnél csak akkor, ha tudjuk, hogy dobtak)."""
         s = self.state
         if s["winner"] is not None or (only_if_darts and not s["visit"]) or (s["bull"] and not s["bull"]["done"]):
             return False
+        if fill and not s["bull"] and not s["bust"] and not s["legwon"]:
+            for _ in range(3 - len(s["visit"])):
+                self.events.append(dict(t="dart", n=0, m=0, x=None, y=None, low=False, auto=False, fill=True))
+            self.replay()
+            if self.state["legwon"]:             # a kör lezárása eldöntötte a leget: előbb a megerősítő ablak jön
+                return True
         self.events.append(dict(t="next"))
         self.replay()
         return True
@@ -165,14 +172,16 @@ class Game:
     def undo(self):
         if not self.events:
             return False
-        self.events.pop()
+        last = self.events.pop()
+        while last["t"] == "next" and self.events and self.events[-1].get("fill"):      # a pótolt mellék a továbblépéssel együtt tűnnek el
+            self.events.pop()
         self.replay()
         return True
 
-    def correct(self, i, n, m):
+    def correct(self, i, n, m, fell=False):
         if not (0 <= i < len(self.events)) or self.events[i]["t"] != "dart":
             return False
-        self.events[i] = dict(t="dart", n=n, m=m, x=None, y=None, low=False, auto=False, fixed=True)
+        self.events[i] = dict(t="dart", n=n, m=m, x=None, y=None, low=False, auto=False, fixed=True, fell=fell)
         self.replay()
         return True
 
@@ -272,7 +281,7 @@ class Game:
                 f9 = solo and p["leg_darts"] <= 9
                 st["f9_darts"] += f9
                 was = p["score"]
-                if c["out"] == "double" and p["opened"] and (was == 50 or (was <= 40 and was % 2 == 0)):
+                if c["out"] == "double" and p["opened"] and not e.get("fill") and (was == 50 or (was <= 40 and was % 2 == 0)):
                     k = "BULL" if was == 50 else f"D{was // 2}"
                     a = st["dbl"].setdefault(k, [0, 0]); a[1] += 1
                     st["co_att"] += 1

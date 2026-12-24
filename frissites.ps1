@@ -1,5 +1,5 @@
 # Letolti es telepiti a legfrissebb valtozatot. Az adatok mappa (beallitasok, jatekosok, meccsek) megmarad.
-param([switch]$Csendes)
+param([switch]$Csendes, [switch]$Hatter)
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -29,5 +29,6 @@ try {
   if (-not $Csendes) { Read-Host "Enter a bezarashoz"; exit 1 }
 }
 if ($Csendes) {      # a programbol inditva: mindenkepp induljon ujra
-  Start-Process -FilePath (Join-Path $mappa "kornyezet\Scripts\pythonw.exe") -ArgumentList "start.py", "--no-browser" -WorkingDirectory $mappa
+  $par = if ($Hatter) { @("start.py", "--hatter") } else { @("start.py", "--no-browser") }
+  Start-Process -FilePath (Join-Path $mappa "kornyezet\Scripts\pythonw.exe") -ArgumentList $par -WorkingDirectory $mappa
 }

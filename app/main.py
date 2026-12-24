@@ -25,7 +25,7 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "10"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "11"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
@@ -88,6 +88,8 @@ class App:
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
                                          if k in SETTINGS and not (cfg.get("v", 0) < 10 and OLD_SETTINGS.get(k) == v)}}
         self.camcfg = [{**CAM_DEFAULT, **c} for c in (cfg.get("cameras") or [{}, {}, {}])[:3]]
+        self.auto_state = {"on": True, **cfg.get("frissites", {})}
+        self.checked, self.touched_at = 0.0, time.time()
         g = read_json(self.game_path, {})
         try:
             self.game = Game(g.get("config"), g.get("events"), g.get("id"))
@@ -109,6 +111,35 @@ class App:
         self.clients, self.loop, self.auto = {}, None, True
         self.detector = Detector(lambda: [c for c in self.cams if c], self.settings, self.from_detector)
         self.found, self.busy = None, None
+
+    # ---- frissítés ----
+    def install(self, new):
+        """A frissítő elindítása; az leállítja, kicseréli és újraindítja a programot."""
+        self.auto_state["tried"], self.auto_state["at"] = new, time.time()
+        self.save_cfg()
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "frissites.ps1"), "-Csendes"]
+                         + ([] if self.active else ["-Hatter"]),
+                         cwd=ROOT, creationflags=0x08000000 | 0x00000200, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def idle(self):
+        """Nincs futó meccs, vagy már 20 perce nem történt semmi."""
+        s = self.game.state
+        return not self.active or self.stopped or s["winner"] is not None or not self.game.events or time.time() - self.touched_at > 1200
+
+    async def auto_update(self):
+        while True:
+            await asyncio.sleep(60)
+            if not self.auto_state["on"] or not self.idle() or self.busy or sys.platform != "win32" or FROZEN or self.demo:
+                continue
+            if time.time() - self.checked < 600:
+                continue
+            self.checked = time.time()
+            new = await asyncio.to_thread(latest)
+            # ha egy változat telepítése nem sikerült, csak 6 óra múlva próbálja újra
+            if new and new > int(VERSION) and not (self.auto_state.get("tried") == new and time.time() - self.auto_state.get("at", 0) < 21600) and self.idle():
+                print(f"Automatikus frissítés: {VERSION} -> {new}")
+                self.push(dict(type="note", text=f"Frissítés a {new}. változatra. Kb. fél perc, az oldal magától visszajön.", error=False))
+                self.install(new)
 
     # ---- készenlét ----
     async def set_active(self, on):
@@ -150,7 +181,7 @@ class App:
         self.cams[i] = cam
 
     def save_cfg(self):
-        write_json(self.cfg_path, dict(v=10, settings=self.settings, cameras=self.camcfg))
+        write_json(self.cfg_path, dict(v=10, frissites=self.auto_state, settings=self.settings, cameras=self.camcfg))
 
     def set_calib(self, i, cal):
         self.moved.pop(i, None)
@@ -186,7 +217,15 @@ class App:
         if kind == "dart" and self.auto and not self.stopped:
             self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True)
         elif kind == "cleared" and self.auto and not self.stopped and not self.game.state["legwon"]:     # kiszállás után a felugró ablakból megy tovább
-            self.game.next(only_if_darts=not (data or {}).get("force"))
+            self.game.next(only_if_darts=not (data or {}).get("force"), fill=True)
+        elif kind == "fell" and self.auto and not self.stopped:
+            near = [(abs(d["x"] - data["x"]) + abs(d["y"] - data["y"]), d) for d in self.game.state["visit"] if d.get("x") is not None]
+            if near and min(near, key=lambda q: q[0])[0] < 6:
+                d = min(near, key=lambda q: q[0])[1]
+                self.game.correct(d["i"], 0, 0, fell=True)
+                self.changed()
+                self.push(dict(type="note", text=f"Kiesett egy nyíl: {d['label']} helyett 0. Ha mégis bent van, koppints rá.", error=False))
+                return
         if kind == "refit":
             cam = self.cams[data["cam"]]
             if cam and cam.calib:
@@ -213,6 +252,7 @@ class App:
         self.changed()
 
     def changed(self):
+        self.touched_at = time.time()
         write_json(self.game_path, dict(id=self.game.id, config=self.game.config, events=self.game.events, stopped=self.stopped))
         over = self.game.state["winner"] is not None
         if over or self.saved:
@@ -299,7 +339,7 @@ class App:
             cams.append({k: c[k] for k in CAM_DEFAULT if k != "calib"} | dict(
                 on=cam is not None, error=cam.error if cam else None, size=size, fps=round(cam.fps) if cam else 0,
                 calibrated=cal is not None, drops=len(cam.drops) if cam else 0, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
-        return dict(type="state", active=self.active, version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
+        return dict(type="state", active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
                     settings=self.settings, demo=self.demo, found=self.found, busy=self.busy, last=getattr(self, "last", None),
                     url=f"http://{lan_ip()}:{self.port}", url2=host_url(self.port), cal_names=B.CAL_NAMES, profiles=self.store.players(), modes=MODES)
 
@@ -323,7 +363,7 @@ class App:
                 raise ValueError("Érvénytelen dobás.")
             g.add_dart(n, mul) if c == "dart" else g.correct(int(m["i"]), n, mul)
         elif c == "next":
-            g.next()
+            g.next(fill=bool(g.state["visit"]))
         elif c == "stop":
             if g.state["winner"] is None:
                 self.store.drop_match(g.id)
@@ -345,9 +385,11 @@ class App:
                 return f"Ez a legfrissebb változat ({VERSION})."
             if sys.platform != "win32" or FROZEN:
                 raise ValueError(f"Van új változat ({new}), de itt nem telepíthető magától.")
-            subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", str(ROOT / "frissites.ps1"), "-Csendes"],
-                             cwd=ROOT, creationflags=0x08000000 | 0x00000200, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.install(new)
             return f"Frissítés a {new}. változatra. Kb. fél perc, az oldal magától visszajön."
+        elif c == "auto_update":
+            self.auto_state["on"] = bool(m["on"])
+            self.save_cfg()
         elif c == "wake":
             await self.set_active(True)
         elif c == "standby":
@@ -675,6 +717,7 @@ class App:
                         if n % 5 == 0:
                             self.push()
             self.tick = asyncio.create_task(ticker())
+            self.upd = asyncio.create_task(self.auto_update())
         app.on_startup.append(start)
         return app
 

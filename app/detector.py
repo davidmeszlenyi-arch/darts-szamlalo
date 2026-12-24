@@ -345,6 +345,7 @@ class Detector(threading.Thread):
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
         self.debug, self._sync = {}, None
+        self.fallen = 0         # a körben kiesett nyilak
         self.touched = False    # járt-e kéz a táblánál a legutóbbi üres tábla óta
         self.seq, self.unsure = 0, False        # unsure: lehet a táblán be nem számolt nyíl
         self.board = []         # a legutóbbi üres tábla óta mért nyilak helye
@@ -393,7 +394,7 @@ class Detector(threading.Thread):
         self.count, was_unsure = len(known), self.unsure
         if self._is_empty(live, ve, base):
             res["empty"] = True
-            self.count, self.board, self.unsure = 0, [], False
+            self.count, self.board, self.unsure, self.fallen = 0, [], False, 0
             for v in live.values():
                 v.empty = v.ref
             force, self.touched = self.touched or was_unsure, False
@@ -444,7 +445,7 @@ class Detector(threading.Thread):
                 found = [f for f in found if not f[2] or any(math.hypot(f[0] - q[0], f[1] - q[1]) < 8 for q in self.board)]
             for x, y, _, c in found[:3 - len(known)]:
                 if not any(math.hypot(x - q[0], y - q[1]) < 8 for q in self.board):
-                    self.board.append((x, y))
+                    self.board.append((x, y, None))
                 n, mul = B.score_at(x, y)
                 self.count += 1
                 res["added"] += 1
@@ -503,6 +504,7 @@ class Detector(threading.Thread):
     def _loop(self):
         V, key, hand_since, last_check, suspect, last_log, ms = {}, None, 0, 0, {}, 0, 0.0
         hist, last_hist, pend, major, shift = deque(maxlen=14), 0, None, None, {}
+        busy0, peak, fall = None, 0.0, None
         while True:
             cams = {c.slot: (c, c.calib) for c in self.get_cams() if c.calib is not None}
             if not self.enabled or not any(c.frame is not None for c, _ in cams.values()):
@@ -513,7 +515,7 @@ class Detector(threading.Thread):
             if nk != key or self._reset.is_set():
                 self._reset.clear()
                 key, self.count, suspect = nk, 0, {}
-                V, self.board, self.unsure, self.touched = {}, [], False, False
+                V, self.board, self.unsure, self.touched, self.fallen = {}, [], False, False, 0
                 hist.clear()
             for s, (c, _) in cams.items():                               # újranyitott kamera: a korábbi üres tábla képe érvényes marad
                 if s in V and V[s].cam is not c:
@@ -595,24 +597,62 @@ class Detector(threading.Thread):
                 last_hist = now
                 hist.append((now, arr, {s: (v.full, v.half) for s, v in live.items()}))
             if not still:
+                busy0 = busy0 or now
+                peak = max(peak, float(np.median(arr)))
+                if now - busy0 > 1.2:
+                    peak = 1.0                                           # ilyen sokáig csak kéz mozog
                 if self.state == "ready" and dartlike:
                     pend = pend or now
                     if now - pend > 0.4:
                         self._set("measure")
                 continue
-            pend = None
+            pend, busy0 = None, None
             if self.state == "measure":
                 self._set("ready")
+            by_hand = self.touched or self.state == "hand" or peak > 0.08
+            if self.board and not by_hand and dartlike:                  # kéz nélkül tűnt el nyíl: kiesett
+                gone = [q for q in self.board if self._gone(live, q[2])]
+                if len(gone) >= 2:
+                    self.touched = by_hand = True
+                elif gone:
+                    fall = fall or now
+                    if now - fall < 2.0:                                 # ráérünk: lehet, hogy csak kiszedés kezdődik
+                        continue
+                    fall, q = None, gone[0]
+                    axes = self._axes(live, lambda v: v.ref, lambda v: (v.full, v.half), base)
+                    fresh = [f for f in assign(axes, len(live)) if math.hypot(f[0], f[1]) <= 300 and math.hypot(f[0] - q[0], f[1] - q[1]) > 12
+                             and not any(math.hypot(f[0] - b[0], f[1] - b[1]) < 6 for b in self.board)][:max(0, 3 - self.count)]
+                    if fresh and len(gone) == 1 and max(len(a) for a in axes) < 2:
+                        fresh = []
+                    self.note("kiesett", live, x=q[0], y=q[1], uj=len(fresh))
+                    self.board = [b for b in self.board if b is not q]
+                    self.fallen += 1
+                    self.on_event("fell", dict(x=q[0], y=q[1]))
+                    take()
+                    for x, y, _, k in fresh:                             # az új nyíl lökte ki a régit
+                        n, mul = B.score_at(x, y)
+                        self.count += 1
+                        self.board.append((x, y, None))
+                        self.on_event("dart", dict(n=n, m=mul, x=round(x, 1), y=round(y, 1), low=True, cams=k))
+                    continue
+                else:
+                    fall = None
+            elif not dartlike:
+                fall = None
+                if self.state != "hand":
+                    peak = 0.0
 
             if self.count or self.unsure or self.state == "hand":
                 ve = self._vs_empty(live, base)
-                if (np.median(ve) < mn and ve.max() < 4 * mn) or (self.state == "hand" and arr.max() < st["hand"] and ve.max() < st["hand"] and self._is_empty(live, ve, base)):
+                if self.fallen and not self.board and not by_hand and self.count < 3 and np.median(ve) < mn:
+                    pass                                                 # minden eddigi nyíl kiesett, de a kör még tart
+                elif (np.median(ve) < mn and ve.max() < 4 * mn) or (self.state == "hand" and arr.max() < st["hand"] and ve.max() < st["hand"] and self._is_empty(live, ve, base)):
                     had = self.count or self.unsure                      # kiszedték a nyilakat
                     force = bool(self.touched and had)
                     take()
                     for v in live.values():
                         v.empty = v.ref
-                    self.count, self.board, self.unsure, self.touched = 0, [], False, False
+                    self.count, self.board, self.unsure, self.touched, self.fallen, peak = 0, [], False, False, 0, 0.0
                     self._set("ready")
                     if had:
                         self.note("kiszedve", change=ve.round(4).tolist())
@@ -703,6 +743,16 @@ class Detector(threading.Thread):
                     v.ref, v.seq = b[2][s], self.seq
                 return
 
+    @staticmethod
+    def _gone(live, sig):
+        """Eltűnt-e egy korábban mért nyíl: a helyén újra az látszik-e, ami előtte volt?"""
+        back = []
+        for s, (m, before, after) in (sig or {}).items():
+            if s in live and live[s].half.shape[:2] == m.shape:
+                now = live[s].half[m].astype(np.int16)
+                back.append(float((np.abs(now - after).sum(1) < np.abs(now - before).sum(1)).mean()))
+        return len(back) >= min(2, len(live)) and np.median(back) < 0.2 and sum(b < 0.25 for b in back) >= min(2, len(live))
+
     def _judge(self, live, now_im, arr, base):
         """Új nyíl (vagy nyilak) mérése a viszonyítási kép és a megadott kép között."""
         mn, by = self.settings["min_change"], {id(v): s for s, v in live.items()}
@@ -728,8 +778,15 @@ class Detector(threading.Thread):
             n, mul = B.score_at(x, y)
             low = bool(low or (len(live) > 1 and k < 2) or B.wire_distance(x, y) < 0.7)
             hits.append(dict(n=n, m=mul, x=round(x, 1), y=round(y, 1), low=low, cams=k))
+        # hogyan nézett ki a nyíl helye előtte és utána: ebből vesszük észre, ha később kiesik
+        sig = {}
+        for s, v in live.items():
+            m = cv2.bitwise_and(diff_mask(v.ref[1], now_im[s][1], v.thr(base)), v.wide)
+            m = cv2.morphologyEx(cv2.morphologyEx(m, cv2.MORPH_CLOSE, _K3), cv2.MORPH_OPEN, _K3) > 0
+            if m.sum() >= 80:
+                sig[s] = (m, v.ref[1][m].astype(np.int16), now_im[s][1][m].astype(np.int16))
         self.note("dobás", live, hits=hits, **info)
         for h in hits:
             self.count += 1
-            self.board.append((h["x"], h["y"]))
+            self.board.append((h["x"], h["y"], sig if len(hits) == 1 else None))
             self.on_event("dart", h)

@@ -76,6 +76,13 @@ for mode in ("x01","cricket","clock","shanghai","bob27","highscore","killer"):
         done+=g.state["winner"] is not None
         a=json.dumps(g.state,default=str); assert json.dumps(Game(g.config,g.events,g.id).state,default=str)==a
     assert done==40,(mode,done)
+# kimaradt nyilak: melle, egy visszavonassal eltunnek
+g=Game(dict(start=501,players=["A","B"])); play(g,"T20"); g.next(only_if_darts=True,fill=True); assert g.state["current"]==1 and g.stats["A"]["darts"]==3 and P(g)[0]["score"]==441
+g.undo(); assert g.state["current"]==0 and len(g.state["visit"])==1; assert not Game(dict(players=["A","B"])).next(only_if_darts=True,fill=True)
+g=Game(dict(start=101,players=["A","B"])); play(g,"T20 T20"); g.next(fill=True); assert g.stats["A"]["darts"]==2 and g.state["current"]==1
+g=Game(dict(mode="bob27",legs=1,players=["A","B"])); g.next(fill=True); assert P(g)[0]["score"]==25
+g=Game(dict(mode="highscore",rounds=1,legs=1,players=["A","B"])); play(g,"20 / 5"); g.next(fill=True); assert g.state["winner"]==0
+g=Game(dict(start=101,legs=2,players=["A","B"])); play(g,"T20 1 D20"); g.correct(2,0,0,fell=True); assert not g.state["legwon"] and g.state["visit"][2]["fell"]
 # kiszallok: minden javaslat szabalyos
 def val(s): return 50 if s=="BULL" else 25 if s=="25" else int(s.lstrip("DT"))*{"D":2,"T":3}.get(s[0],1)
 for out in ("single","double","master"):

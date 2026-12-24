@@ -15,6 +15,7 @@ A program a Windowsba belépés után magától elindul készenlétben, kikapcso
 - Ha valami nem működik, a hiba az adatok mappában, a naplo.txt fájlban látszik.
 
 FRISSÍTÉS
+A program magától frissül, ha nincs futó meccs (kikapcsolható a Kamerák oldal alján). Kézzel is lehet:
 Kamerák oldal alján: Program frissítése (iPadről is megy). Vagy az asztalon a "Darts frissites" ikon. Internet kell hozzá.
 A beállítások, játékosok és meccsek megmaradnak.
 
