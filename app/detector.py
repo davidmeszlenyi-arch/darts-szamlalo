@@ -276,6 +276,7 @@ class _View:
         self.motion, self.hist, self.noise = 0.0, deque(maxlen=90), deque(maxlen=60)
         self.calm, self.since, self.seen = 0, None, 0.0
         self.ref = self.empty = None
+        self.wait = None
         self.vals = deque(maxlen=12)           # (idő, változás a viszonyítási képhez képest)
         self.gap, self.seq = False, 0          # seq: melyik közös állapothoz tartozik a viszonyítási kép
 
@@ -345,6 +346,9 @@ class Detector(threading.Thread):
         self.state, self.count, self.enabled = "off", 0, True
         self._reset = threading.Event(); self._reset.set()
         self.debug, self._sync = {}, None
+        self.missed = 0
+        self._game, self.skip = None, False     # skip: a játék már továbblépett, a kiszedés nem léptet még egyet
+        self.why, self.failed = None, None      # miért nem mér (a kijelzőnek)
         self.fallen = 0         # a körben kiesett nyilak
         self.touched = False    # járt-e kéz a táblánál a legutóbbi üres tábla óta
         self.seq, self.unsure = 0, False        # unsure: lehet a táblán be nem számolt nyíl
@@ -354,6 +358,10 @@ class Detector(threading.Thread):
     def reset(self):
         """Az aktuális képet veszi üres táblának."""
         self._reset.set()
+
+    def sync(self, n, moved_on=False):
+        """A játék állása kézzel változott: ennyi nyíl van a mostani körben. moved_on: már a következő játékos jön."""
+        self._game = (n, moved_on)
 
     def resync(self, known):
         """Rendezés kérése. known: a mostani körben már beírt dobások."""
@@ -397,7 +405,7 @@ class Detector(threading.Thread):
             self.count, self.board, self.unsure, self.fallen = 0, [], False, 0
             for v in live.values():
                 v.empty = v.ref
-            force, self.touched = self.touched or was_unsure, False
+            force, self.touched, self.skip = (self.touched or was_unsure) and not self.skip, False, False
             self.on_event("cleared", dict(force=force))
         elif len(known) < 3:
             axes = []
@@ -441,8 +449,9 @@ class Detector(threading.Thread):
                     hit += cv2.countNonZero(cv2.bitwise_and(diff_mask(v.empty[1], v.half, v.thr(base)), m)) >= 6
                 if hit >= min(2, len(live)):
                     found.append((q[0], q[1], True, hit))
-            if self.board:                                               # ha van mihez mérni, a bizonytalan jelölt nem kell
-                found = [f for f in found if not f[2] or any(math.hypot(f[0] - q[0], f[1] - q[1]) < 8 for q in self.board)]
+            if self.board:                                               # ha van dobáskori mérés, csak az számít; különben a képen talált jelölt
+                sure = [f for f in found if any(math.hypot(f[0] - q[0], f[1] - q[1]) < 1 for q in self.board)]
+                found = sure or [f for f in found if not f[2] and all(math.hypot(f[0] - q[0], f[1] - q[1]) > 15 for q in self.board)]
             for x, y, _, c in found[:3 - len(known)]:
                 if not any(math.hypot(x - q[0], y - q[1]) < 8 for q in self.board):
                     self.board.append((x, y, None))
@@ -470,6 +479,7 @@ class Detector(threading.Thread):
                 self._loop()
             except Exception as e:      # a felismerés hibája ne állítsa le a számlálót
                 import traceback; traceback.print_exc()
+                self.failed = (time.time(), f"{type(e).__name__}: {e}")
                 self.on_event("error", str(e))
                 self.note("hiba", error=traceback.format_exc()[-1500:])
                 self._reset.set()
@@ -515,7 +525,7 @@ class Detector(threading.Thread):
             if nk != key or self._reset.is_set():
                 self._reset.clear()
                 key, self.count, suspect = nk, 0, {}
-                V, self.board, self.unsure, self.touched, self.fallen = {}, [], False, False, 0
+                V, self.board, self.unsure, self.touched, self.fallen, self.skip = {}, [], False, False, 0, False
                 hist.clear()
             for s, (c, _) in cams.items():                               # újranyitott kamera: a korábbi üres tábla képe érvényes marad
                 if s in V and V[s].cam is not c:
@@ -526,6 +536,14 @@ class Detector(threading.Thread):
                     V[s] = _View(c, cal, self._region(cal, f.shape))
             if self.state == "off":
                 self._set("ready")
+            if self._game:
+                (n, moved_on), self._game = self._game, None
+                if n < self.count:
+                    self.unsure, self.count = True, n                    # a táblában maradhatott nyíl
+                    if moved_on:
+                        self.skip = True
+                    if not n:
+                        self.board, self.fallen = [], 0
             st, now = self.settings, time.time()
             base = int(st["threshold"])
             if not any([v.update(base, now) for v in V.values()]):
@@ -542,7 +560,9 @@ class Detector(threading.Thread):
                         v.ref = None
             for s, v in list(live.items()):                              # új vagy visszatért kamera: előbb viszonyítási kép kell
                 if v.ref is None:
-                    if v.still(st["settle"], now):
+                    v.wait = v.wait or now
+                    if v.still(st["settle"], now) or (now - v.wait > 2.5 and v.motion < 0.1):     # nyugtalan képnél sem várunk örökké
+                        v.wait = None
                         v.ref, v.seq = (v.full, v.half), self.seq
                         if v.empty is None:
                             v.empty = v.ref
@@ -562,6 +582,11 @@ class Detector(threading.Thread):
             calm = [s not in restless for s in live]
             major = (major or now) if sum(calm) >= need else None
             still = all(calm) or (major is not None and now - major >= 0.5)
+            forced = not still and self.state == "measure" and pend and now - pend > 2.0 and np.median([v.motion for v in live.values()]) < 0.08
+            if forced:                                                   # egyik kép sem nyugszik meg (villódzó fény): így is mérünk
+                still, restless = True, set()
+            noisy = float(np.median([v.thr(base) for v in live.values()]))
+            self.why = "Kevés a fény, vagy villódzik: a kamerák képe nagyon zajos." if noisy >= 45 else None
             everyone = live
             if still and restless and not self._sync:                    # egyetlen nyugtalan kamera nem tarthatja fel a mérést: most kimarad
                 live = {s: v for s, v in live.items() if s not in restless}
@@ -648,7 +673,8 @@ class Detector(threading.Thread):
                     pass                                                 # minden eddigi nyíl kiesett, de a kör még tart
                 elif (np.median(ve) < mn and ve.max() < 4 * mn) or (self.state == "hand" and arr.max() < st["hand"] and ve.max() < st["hand"] and self._is_empty(live, ve, base)):
                     had = self.count or self.unsure                      # kiszedték a nyilakat
-                    force = bool(self.touched and had)
+                    force = bool(self.touched and had and not self.skip)
+                    self.skip = False
                     take()
                     for v in live.values():
                         v.empty = v.ref
@@ -698,8 +724,17 @@ class Detector(threading.Thread):
                 if not self.count:
                     self.unsure = True
                     take(); self._set("ready")
-                elif now - hand_since > 12:
-                    take(); self._set("ready")
+                elif now - hand_since > 5:                               # rég nincs ott kéz, de a kép más, mint az üres tábla
+                    found = assign(self._axes(live, lambda v: v.empty, lambda v: (align(v.empty[0], v.full), None), base), len(live)) if all(v.empty[0].shape == v.full.shape for v in live.values()) else []
+                    take()
+                    if not any(k >= need and not low and math.hypot(x, y) <= 200 for x, y, low, k in found):
+                        for v in live.values():                          # nyíl nem látszik: csak a fény változott
+                            v.empty = v.ref
+                        force, self.skip = not self.skip, False
+                        self.count, self.board, self.unsure, self.touched, self.fallen, peak = 0, [], False, False, 0, 0.0
+                        self.note("kiszedve (más fény)")
+                        self.on_event("cleared", dict(force=force))
+                    self._set("ready")
                 continue
             if self.count:
                 was = np.median([v.solid(v.empty[1], v.ref[1], base) for v in live.values()])
@@ -762,8 +797,16 @@ class Detector(threading.Thread):
         if len(live) > 1 and sum(map(bool, axes)) == 1 and max(o["length"] for a in axes for o in a) < 60:
             found = []
         if self.count >= 3:                                              # három nyíl után már csak kiszedés jöhet
-            self.note("negyedik változás", **info)
-            return
+            all_new = [d for d in assign(axes, len(live)) if d[3] >= 2 and not d[2] and math.hypot(d[0], d[1]) <= 200]
+            self.missed += 1
+            self.note("negyedik változás", live, n=self.missed, **info)
+            if not all_new or self.missed < 2 and not (self.board and all(self._gone(live, q[2]) for q in self.board)):
+                return
+            # új, biztos nyíl jött: a kiszedést nem vettük észre, innen a következő kör megy
+            self.count, self.board, self.unsure, self.touched, self.fallen = 0, [], False, False, 0
+            self.on_event("cleared", dict(force=not self.skip))
+            self.skip, found = False, all_new[:1]
+        self.missed = 0
         if not found:
             if (arr > mn).sum() >= 2:                                    # volt dobás, de nem mérhető: jelöljük, hogy kézzel pótolható legyen
                 self.count += 1
@@ -773,6 +816,7 @@ class Detector(threading.Thread):
                 self.unsure = True
                 self.note("kihagyva", live, **info)
             return
+        self.failed = None
         hits = []
         for x, y, low, k in found:
             n, mul = B.score_at(x, y)

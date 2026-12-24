@@ -45,6 +45,7 @@ def board_texture():
 class SimWorld:
     def __init__(self):
         self.darts, self.hand, self.lock = [], False, threading.Lock()
+        self.light, self.flick = 1.0, 0.0       # megvilágítás, villódzás
         self.dark = False        # sötét nyilak (nehezebb felismerni a fekete mezőkön)
         self.tex = board_texture()
 
@@ -128,6 +129,9 @@ class SimCamera:
         if hand:
             c = self.proj(np.array([[10, 20, -70.0]]))[0]
             cv2.ellipse(img, (int(c[0]), int(c[1])), (self.size[0] // 6, self.size[1] // 5), 20, 0, 360, (130, 160, 215), -1, cv2.LINE_AA)
+        if self.w.light != 1 or self.w.flick:
+            g = self.w.light * (1 + self.w.flick * np.sin(np.arange(self.size[1]) / 60 + np.random.uniform(0, 6.3)))
+            img = np.clip(img * g[:, None, None], 0, 255).astype(np.uint8)
         if self.noise:
             n = np.empty(img.shape, np.int16); cv2.randn(n, 0, self.noise)
             img = np.clip(img.astype(np.int16) + n, 0, 255).astype(np.uint8)

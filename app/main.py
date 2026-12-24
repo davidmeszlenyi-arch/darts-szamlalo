@@ -25,7 +25,7 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "11"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "12"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
@@ -83,6 +83,7 @@ class App:
         self.cfg_path = data / ("beallitasok-demo.json" if demo else "beallitasok.json")
         self.game_path = data / "aktualis-jatek.json"
         self.store = Store(data / ("darts-demo.db" if demo else "darts.db"))
+        self.reopened = {}
         self.moved, self.saved, self.stopped, self.ack = {}, False, False, None
         cfg = read_json(self.cfg_path, {})
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
@@ -339,7 +340,7 @@ class App:
             cams.append({k: c[k] for k in CAM_DEFAULT if k != "calib"} | dict(
                 on=cam is not None, error=cam.error if cam else None, size=size, fps=round(cam.fps) if cam else 0,
                 calibrated=cal is not None, drops=len(cam.drops) if cam else 0, moved=self.moved.get(i), points=cal.scaled(size).cal_points().round(1).tolist() if cal and size else None))
-        return dict(type="state", active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
+        return dict(type="state", why=self.why(), thrown=self.detector.count, active=self.active, auto_update=self.auto_state["on"], version=VERSION, game=self.game.state | dict(stopped=self.stopped, ack=self.ack == (self.game.id, len(self.game.events))), detector=self.detector.state, auto=self.auto, cameras=cams,
                     settings=self.settings, demo=self.demo, found=self.found, busy=self.busy, last=getattr(self, "last", None),
                     url=f"http://{lan_ip()}:{self.port}", url2=host_url(self.port), cal_names=B.CAL_NAMES, profiles=self.store.players(), modes=MODES)
 
@@ -352,6 +353,35 @@ class App:
 
     # ---- parancsok ----
     async def command(self, m):
+        """Parancs végrehajtása, és a felismerő igazítása, ha a játék kézzel változott."""
+        g, n = self.game, len(self.game.events)
+        try:
+            return await self.run_command(m)
+        finally:
+            if m.get("cmd") in ("next", "undo", "new", "rematch", "stop", "t_start") and (self.game is not g or len(self.game.events) != n):
+                s = self.game.state
+                self.detector.sync(0 if s["bull"] else len(s["visit"]), moved_on=not s["visit"])
+
+    def why(self):
+        """Miért nem számol? Rövid, teendőt is mondó szöveg, vagy None."""
+        if not self.active or self.stopped:
+            return None
+        chosen = [(i, c) for i, c in enumerate(self.cams) if c]
+        if not chosen:
+            return "Nincs kiválasztott kamera. Nyisd meg a Kamerák oldalt."
+        dead = [str(i + 1) for i, c in chosen if c.frame is None or time.time() - c.last > 3]
+        if dead:
+            return f"Nem ad képet: {', '.join(dead)}. kamera. Nyomd meg a Frissítést, vagy dugd ki és vissza." + (" Az Autodarts ne fusson közben." if len(dead) == len(chosen) else "")
+        if not any(c.calib for _, c in chosen):
+            return "A kamerák nincsenek kalibrálva. Kamerák oldal, üres táblánál Kalibrálás."
+        if not self.auto:
+            return "A kamerás számolás ki van kapcsolva. Beírás nézetben pipáld be."
+        f = self.detector.failed
+        if f and time.time() - f[0] < 60:
+            return f"Hiba a felismerésben ({f[1][:80]}). Küldd el a hibajelentést."
+        return self.detector.why
+
+    async def run_command(self, m):
         c, g, slot = m.get("cmd"), self.game, m.get("cam")
         if slot is not None and slot not in (0, 1, 2):
             raise ValueError("Ismeretlen kamera.")
@@ -702,9 +732,13 @@ class App:
                 n, last_sig = 0, None
                 while True:
                     await asyncio.sleep(0.4)
+                    for i, c in enumerate(self.cams):                    # végleg elakadt kamera újranyitása
+                        if self.active and c and time.time() - c.last > 12 and time.time() - self.reopened.get(i, 0) > 40:
+                            self.reopened[i] = time.time()
+                            await asyncio.to_thread(self.open_cam, i)
                     if self.clients:
                         self.seen = time.time()
-                        sig = [(c.error, c.frame is None) if c else None for c in self.cams]
+                        sig = [(c.error, c.frame is None) if c else None for c in self.cams] + [self.why(), self.detector.count >= 3]
                         if sig != last_sig:         # kamera elindult, leállt vagy hibázik
                             last_sig = sig
                             self.push()

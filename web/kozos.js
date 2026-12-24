@@ -47,7 +47,7 @@ function formatum(g){const c=g.config,k={double:"dupla",single:"bármi",master:"
 const mezo=t=>{const m=/^([DT]?)(\d+|Bull|BULL)$/.exec(t);if(!m)return"";if(/bull/i.test(m[2]))return"r";if(!m[1])return"";return SORREND.indexOf(+m[2])%2===0?"r":"g"};
 function kijelzo(s,erintheto){const g=s.game,c=g.config,n=g.players.length,B=g.bull;nyertAblak(g);
  $("#fmt").textContent=B?"Bullra dobás: aki a legközelebb dob a közepéhez, az kezd":formatum(g);
- $("#st").textContent=s.auto?ALLAPOT[s.detector]:"Kézi beírás";$("#st").className=s.auto?s.detector:"";
+ $("#st").textContent=s.auto?(s.detector==="ready"&&s.thrown>=3&&!B?"Szedd ki a nyilakat":ALLAPOT[s.detector]):"Kézi beírás";$("#baj").textContent=s.why||"";$("#baj").style.display=s.why?"block":"none";$("#st").className=s.auto?s.detector:"";
  const m=$("#m");m.className=n>3?"sok":"";m.style.setProperty("--o",n>6?4:n>4?3:2);
  m.innerHTML=g.players.map((p,i)=>{const akt=i===(g.winner??g.current),csapat=p.members.length>1,ezt=akt&&!B&&g.winner==null&&(g.hint||(g.goal?g.goal.split(" "):null));
   let nagy=p.show;if(B){const t=B.throws.find(t=>t.player===i);nagy=t?(t.x!=null?`${Math.round(t.dist)} mm`:nyilFelirat(t)):B.left.includes(i)?"–":""}

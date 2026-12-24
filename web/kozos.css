@@ -68,3 +68,4 @@ body.sáv{padding-top:64px}body.sáv #kij{height:calc(100dvh - 64px)}body.sáv #
 #nyert .nagy{background:var(--zöld);color:#fff;font-size:24px;padding:16px 30px;width:100%}
 #kij~#üzenet{bottom:auto;top:84px}
 #st.measure::before{background:var(--sárga)}
+#kij header{flex-wrap:wrap}#baj{display:none;flex-basis:100%;background:var(--sárga);color:#191716;border-radius:6px;padding:8px 14px;font-size:17px;font-weight:600}
