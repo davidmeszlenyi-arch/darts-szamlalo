@@ -17,6 +17,7 @@ from urllib.parse import urlparse
 import cv2
 import numpy as np
 from aiohttp import web, WSMsgType
+from .corrections import Corrections
 from . import board as B
 from . import tournament as T
 from .calibration import Calib, CalibrationError, align_numbers, auto_calibrate, fit, from_points, overlay, upright
@@ -25,7 +26,7 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "13"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "14"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
@@ -84,6 +85,7 @@ class App:
         self.game_path = data / "aktualis-jatek.json"
         self.store = Store(data / ("darts-demo.db" if demo else "darts.db"))
         self.reopened, self.ask20 = {}, False
+        self.fixes, self.undone = Corrections(data / ("javitasok-demo" if demo else "javitasok")), None
         self.moved, self.saved, self.stopped, self.ack = {}, False, False, None
         cfg = read_json(self.cfg_path, {})
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
@@ -216,7 +218,9 @@ class App:
 
     def handle(self, kind, data):
         if kind == "dart" and self.auto and not self.stopped:
-            self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True)
+            if self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True) is not False:
+                self.fixes.dart()
+            self.undone = None
             if data.get("unknown") and self.game.events and self.game.events[-1]["t"] == "dart":
                 self.game.events[-1]["unknown"] = True
                 self.game.replay()
@@ -406,7 +410,15 @@ class App:
             n, mul = int(m["n"]), int(m["m"])
             if not ((n == 0 and mul == 0) or (n == 25 and mul in (1, 2)) or (1 <= n <= 20 and mul in (1, 2, 3))):
                 raise ValueError("Érvénytelen dobás.")
-            g.add_dart(n, mul) if c == "dart" else g.correct(int(m["i"]), n, mul)
+            if c == "dart":
+                was, self.undone = self.undone, None
+                if g.add_dart(n, mul) is not False and self.auto and self.active and any(cam and cam.calib for cam in self.cams):
+                    self.learn(len(g.events) - 1, was, n, mul)
+            else:
+                i = int(m["i"])
+                was = dict(g.events[i]) if 0 <= i < len(g.events) else {}
+                if g.correct(i, n, mul) and not was.get("fell"):
+                    self.learn(i, was, n, mul, again=not (was.get("auto") or was.get("fill")))
         elif c == "next":
             g.next(fill=bool(g.state["visit"]))
         elif c == "stop":
@@ -444,7 +456,12 @@ class App:
             await self.quit()
             return "A program leállt. Az asztali ikonnal indíthatod újra."
         elif c == "undo":
+            last = g.events[-1] if g.events else {}
+            self.undone = dict(last) if last.get("auto") else None       # ha most kézzel írnak be helyette mást, az javítás
             g.undo()
+        elif c == "fixes_clear":
+            await asyncio.to_thread(self.fixes.clear)
+            return "A hibatérkép üres, innentől újra gyűjtöm a javításokat."
         elif c == "new":
             self.start_game(m["config"])
         elif c == "rematch":
@@ -594,6 +611,26 @@ class App:
             raise ValueError("Ismeretlen parancs.")
         self.changed()
 
+    def learn(self, i, was, n, m, again=False):
+        """Javítás feljegyzése, a dobás kameraképeivel együtt."""
+        r = self.fixes.add(self.game.id, i, was, dict(n=n, m=m), again)
+        if not r:
+            return
+        frames = {}
+        if was and was.get("x") is not None:                             # a méréskori előtte-utána képek
+            for _, _, extra, im in reversed(list(self.detector.shots)):
+                if any(abs(h["x"] - was["x"]) < .06 and abs(h["y"] - was["y"]) < .06 for h in extra.get("hits", ()) if h.get("x") is not None):
+                    frames = {f"k{c + 1}-{w}": f for c, p in im.items() for w, f in zip(("elotte", "utana"), p)}
+                    break
+        frames = frames or {f"k{c + 1}-most": cam.frame for c, cam in enumerate(self.cams) if cam and cam.frame is not None}
+
+        def write():
+            try:
+                self.fixes.images(r, {k: self.jpeg(f, 88) for k, f in frames.items()})
+            except (OSError, cv2.error):
+                pass
+        threading.Thread(target=write, daemon=True).start()
+
     def report(self):
         """Hibajelentés: beállítások, mérési napló és az utolsó események előtte-utána képei."""
         d, b = self.detector, io.BytesIO()
@@ -603,6 +640,8 @@ class App:
                         "error": cam.error if cam else None, "drops": cam.drops if cam else None} for c, cam in zip(self.camcfg, self.cams)], game=self.game.config["mode"])
             z.writestr("info.json", json.dumps(info, ensure_ascii=False, indent=1, default=float))
             z.writestr("naplo.json", json.dumps(list(d.log), ensure_ascii=False, default=float))
+            for name, data in self.fixes.files():
+                z.writestr("javitasok/" + name, data)
             for i, cam in enumerate(self.cams):
                 if cam and cam.frame is not None:
                     z.writestr(f"most-{i + 1}.jpg", self.jpeg(cam.frame, 92))
@@ -756,6 +795,10 @@ class App:
             z = await asyncio.to_thread(self.report)
             return web.Response(body=z, content_type="application/zip", headers={"Content-Disposition": 'attachment; filename="darts-hibajelentes.zip"'})
         app.router.add_get("/api/hibajelentes", report)
+
+        async def fixes(_):
+            return web.json_response(self.fixes.summary(), headers={"Cache-Control": "no-store"})
+        app.router.add_get("/api/javitasok", fixes)
 
         async def status(_):
             return web.json_response(dict(program="darts", version=VERSION, active=self.active))
