@@ -25,14 +25,14 @@ from .detector import Detector
 from .game import MODES, Game, clean_config
 from .store import COLORS, PATTERNS, Store
 
-VERSION = "9"      # a VERZIO fájllal együtt kell léptetni
+VERSION = "10"      # a VERZIO fájllal együtt kell léptetni
 VERSION_URL = "https://raw.githubusercontent.com/davidmeszlenyi-arch/darts-szamlalo/main/VERZIO"
 IDLE = 30 * 60      # ennyi idő után vált készenlétre, ha egyetlen képernyő sincs nyitva (mp)
 FROZEN = getattr(sys, "frozen", False)
 ROOT = Path(sys.executable).parent if FROZEN else Path(__file__).resolve().parent.parent
 WEB = (Path(sys._MEIPASS) if FROZEN else ROOT) / "web"
-SETTINGS = dict(threshold=20, settle=0.15, hand=0.22, min_change=0.0022)
-OLD_SETTINGS = dict(threshold=28, settle=0.28, min_change=0.0025)      # a 4-es változat alapértékei
+SETTINGS = dict(threshold=20, settle=0.15, hand=0.13, min_change=0.0022)
+OLD_SETTINGS = dict(threshold=28, settle=0.28, min_change=0.0025, hand=0.22)      # a régi változatok alapértékei
 LIMITS = dict(threshold=(10, 80), settle=(0.1, 1.5), hand=(0.05, 0.6), min_change=(0.0005, 0.02))
 
 
@@ -86,7 +86,7 @@ class App:
         self.moved, self.saved, self.stopped, self.ack = {}, False, False, None
         cfg = read_json(self.cfg_path, {})
         self.settings = {**SETTINGS, **{k: v for k, v in cfg.get("settings", {}).items()
-                                         if k in SETTINGS and not (cfg.get("v") is None and OLD_SETTINGS.get(k) == v)}}
+                                         if k in SETTINGS and not (cfg.get("v", 0) < 10 and OLD_SETTINGS.get(k) == v)}}
         self.camcfg = [{**CAM_DEFAULT, **c} for c in (cfg.get("cameras") or [{}, {}, {}])[:3]]
         g = read_json(self.game_path, {})
         try:
@@ -150,7 +150,7 @@ class App:
         self.cams[i] = cam
 
     def save_cfg(self):
-        write_json(self.cfg_path, dict(v=5, settings=self.settings, cameras=self.camcfg))
+        write_json(self.cfg_path, dict(v=10, settings=self.settings, cameras=self.camcfg))
 
     def set_calib(self, i, cal):
         self.moved.pop(i, None)
@@ -186,7 +186,14 @@ class App:
         if kind == "dart" and self.auto and not self.stopped:
             self.game.add_dart(data["n"], data["m"], data["x"], data["y"], data["low"], True)
         elif kind == "cleared" and self.auto and not self.stopped and not self.game.state["legwon"]:     # kiszállás után a felugró ablakból megy tovább
-            self.game.next(only_if_darts=True)
+            self.game.next(only_if_darts=not (data or {}).get("force"))
+        if kind == "refit":
+            cam = self.cams[data["cam"]]
+            if cam and cam.calib:
+                self.moved.pop(data["cam"], None)
+                self.camcfg[data["cam"]]["calib"] = cam.calib.to_json()
+                self.save_cfg()
+            return
         if kind == "moved":
             if data["mm"] is None:
                 self.moved.pop(data["cam"], None)
@@ -196,7 +203,7 @@ class App:
             return
         if kind == "synced":
             miss = f" Figyelem: {data['total'] - data['cams']} kamera nem ad képet." if data["cams"] < data["total"] else ""
-            text = ("A tábla üres, jöhet a következő dobás." if data["empty"] else "A tábla képe nagyon megváltozott. Vedd el, ami takarja, vagy üres táblánál nyomd meg a Kamerák oldalon a Kalibrálást." if data["unclear"]
+            text = (f"A tábla üres, {self.game.state['players'][self.game.state['current']]['thrower']} jön." if data["empty"]
                     else f"{data['added']} kimaradt nyilat pótoltam. Nézd meg, jó-e, és ha nem, koppints rá." if data["added"] else "Nem látok több nyilat. Ha mégis kimaradt egy, koppints az üres mezőre, és írd be.")
             self.changed()
             self.push(dict(type="note", text="Frissítve. " + text + miss, error=False))

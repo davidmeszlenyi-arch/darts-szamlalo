@@ -29,7 +29,7 @@ function tablaSvg(darts=[]){
   s+='<circle r="15.9" fill="#1b8a56"/><circle r="6.35" fill="#c8322b"/><g fill="none" stroke="#a9b5ad" stroke-width="1">'+[15.9,99,107,162,170].map(r=>`<circle r="${r}"/>`).join("")+"</g>";
   darts.forEach((d,i)=>{if(d&&d.x!=null)s+=`<circle cx="${d.x}" cy="${d.y}" r="8" fill="#f2b632" stroke="#191716" stroke-width="2.5"/>`});
   return`<svg viewBox="-225 -225 450 450" role="img" aria-label="A dobások helye a táblán">${s}</svg>`}
-const ALLAPOT={off:"A kamerák nincsenek kalibrálva",ready:"Dobhatsz",hand:"Kiszedés…"};
+const ALLAPOT={off:"A kamerák nincsenek kalibrálva",ready:"Dobhatsz",measure:"Mérek…",hand:"Kiszedés…"};
 // Figyelmeztetés minden képernyőn, ha egy kamera elmozdult
 function mozgas(s){const e=s.cameras.map((c,i)=>c.moved?i+1:0).filter(Boolean),b=$("#mozg");b.style.display=e.length||s.busy?"flex":"none";document.body.classList.toggle("sáv",!!(e.length||s.busy));
  const h=s.busy?`<span>${esc(s.busy)}</span>`:`<span>${e.length>1?`Elmozdult kamerák: ${e.join(", ")}`:`A ${e[0]}. kamera elmozdult`}. Üres táblánál nyomd meg:</span><button onclick="kuld('calibrate')">Kalibrálás</button>`;if(b.dataset.h!==h){b.dataset.h=h;b.innerHTML=h}}

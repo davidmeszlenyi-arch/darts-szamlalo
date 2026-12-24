@@ -180,6 +180,17 @@ def drift(img, cal):
     return min(99.0, float(np.median(np.linalg.norm(base.unproject(now.project(g)) - g, axis=1))))
 
 
+def follow(img, cal):
+    """A kalibráció utánaigazítása a kissé elmozdult táblához vagy kamerához. None: nem sikerült."""
+    try:
+        now = fit(img, cal.base)
+    except (CalibrationError, np.linalg.LinAlgError):
+        return None
+    new = Calib(now.H @ cal.base.Hi @ cal.H, now.k + cal.k - cal.base.k, cal.size)
+    new.base = now
+    return new
+
+
 def _digit_template(n, w=64, h=40):
     t = np.zeros((h, w), np.uint8)
     (tw, th), _ = cv2.getTextSize(str(n), cv2.FONT_HERSHEY_SIMPLEX, 1.0, 5)
